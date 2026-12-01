@@ -53,22 +53,23 @@ public sealed partial class HabitsHttpTests
     }
 
     [MongoFact]
-    public async Task DailySummaryDisabled_HidesSettingsAndSuppressesPreviouslyEnabledSummary()
+    public async Task SummarySettings_ControlEligibilityAndDefaultToDisabledForNewUser()
     {
-        using var app = new HabitsApplication(dailySummaryEnabled: false);
+        using var app = new HabitsApplication();
         using var client = app.CreateClient();
         await LoginAsync(client, "disabled-summary@example.com");
         client.DefaultRequestHeaders.Add("X-Worker-Key", "worker-test-key");
-        var users = app.Services.GetRequiredService<IMongoDatabase>().GetCollection<BsonDocument>("users");
-        await users.UpdateOneAsync(FilterDefinition<BsonDocument>.Empty,
-            Builders<BsonDocument>.Update.Set("summaryEnabled", true).Set("summaryLocalTime", "00:00"));
+        await AssertSettingsAsync(await client.GetAsync("/api/profile/summary-settings"), false, "21:00");
+        await AssertSettingsAsync(await client.PutAsJsonAsync("/api/profile/summary-settings",
+            new { enabled = true, localTime = "00:00" }), true, "00:00");
         var page = await ReadAsync(await client.GetAsync("/internal/v1/summary-schedules"));
         var owner = Assert.Single(page["items"]!.AsArray())!;
         Assert.True(owner["enabled"]!.GetValue<bool>());
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/profile/summary-settings")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync("/api/profile/summary-settings",
-            new { enabled = false, localTime = "21:00" })).StatusCode);
         var eligibility = await ReadAsync(await client.GetAsync($"/internal/v1/users/{owner["userId"]}/summary?date=2026-11-02"));
+        Assert.True(eligibility["eligible"]!.GetValue<bool>());
+        await AssertSettingsAsync(await client.PutAsJsonAsync("/api/profile/summary-settings",
+            new { enabled = false, localTime = "00:00" }), false, "00:00");
+        eligibility = await ReadAsync(await client.GetAsync($"/internal/v1/users/{owner["userId"]}/summary?date=2026-11-02"));
         Assert.False(eligibility["eligible"]!.GetValue<bool>());
         var habit = await CreateHabitAsync(client);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(habit + "/reminder")).StatusCode);

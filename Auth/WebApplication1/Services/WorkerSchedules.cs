@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using BackEnd.Data;
 using HabitTracker.Contracts;
-using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 
 namespace BackEnd.Services;
@@ -27,8 +26,7 @@ public sealed record SummaryEligibility(bool Eligible, int Planned, int Complete
     public DateTimeOffset? NextDueAtUtc { get; init; }
 }
 
-public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimeProvider clock,
-    IOptions<NotificationFeatures> features)
+public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimeProvider clock)
 {
     public async Task<SchedulePage<HabitScheduleSnapshot>> HabitPageAsync(string? after, int limit, CancellationToken ct)
     {
@@ -77,7 +75,7 @@ public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimePro
         var completed = planned.Count(habit => marks.Contains(habit.Id));
         var result = new SummaryEligibility(false, planned.Length, completed, planned.Length - completed, user.SummaryRevision);
         var now = clock.GetUtcNow();
-        if (!features.Value.DailySummaryEnabled || !user.SummaryEnabled || date != NotificationCalendar.LocalDate(now, user.TimeZoneId))
+        if (!user.SummaryEnabled || date != NotificationCalendar.LocalDate(now, user.TimeZoneId))
             return result;
 
         var due = DueAtUtc(date, user.SummaryLocalTime, user.TimeZoneId);

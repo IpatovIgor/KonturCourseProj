@@ -83,7 +83,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 builder.Services.AddOptions<MvcOptions>()
     .Configure<IOptions<NotificationFeatures>>((mvc, features) =>
     {
-        mvc.Conventions.Add(new HideNotificationSettings(features.Value.NotificationsEnabled, features.Value.DailySummaryEnabled));
+        mvc.Conventions.Add(new HideNotificationSettings(features.Value.NotificationsEnabled));
     });
 builder.Services.AddAuthorization();
 

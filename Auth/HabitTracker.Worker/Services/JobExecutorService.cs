@@ -101,12 +101,6 @@ public sealed class JobExecutorService(
 
     private async Task ExecuteOwnedAsync(Job job, CancellationToken ct)
     {
-        if (job.Kind == JobKind.DailySummary && !options.Value.DailySummaryEnabled)
-        {
-            await FinishAsync(job, JobStatus.Skipped, "daily_summary_disabled", ct);
-            return;
-        }
-
         var zone = await GetTimeZoneAsync(job, ct);
         var requestStarted = clock.GetUtcNow();
         if (!IsJobDate(job, zone, requestStarted))

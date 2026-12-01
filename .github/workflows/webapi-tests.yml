@@ -83,6 +83,8 @@ jobs:
         run: dotnet build scripts/replay-message -c Release
       - name: Check RabbitMQ replay routing
         run: node scripts/replay-message/replay.test.mjs
+      - name: Check application rollout order
+        run: node --test deploy/k8s/apply-release.test.mjs
       - name: Check React client
         working-directory: habit-frontend
         run: |

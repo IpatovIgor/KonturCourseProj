@@ -6,7 +6,6 @@ x-app-environment: &app-environment
   RabbitMq__VirtualHost: habit-tracker
   RabbitMq__Username: habit-tracker
   RabbitMq__Password: ${HABIT_TRACKER_RABBIT_PASSWORD:?Set HABIT_TRACKER_RABBIT_PASSWORD in .env}
-  Features__DailySummaryEnabled: ${HABIT_TRACKER_DAILY_SUMMARY_ENABLED:-false}
 
 x-backend-healthcheck: &backend-healthcheck
   test:

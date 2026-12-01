@@ -8,16 +8,12 @@ using MongoDB.Bson;
 
 namespace HabitTracker.Notifications.Consumers;
 
-public sealed class NotificationReadyConsumer(NotificationRepository repository, INotificationDelivery delivery,
-    IConfiguration configuration)
+public sealed class NotificationReadyConsumer(NotificationRepository repository, INotificationDelivery delivery)
     : IConsumer<NotificationReadyV1>
 {
     public async Task Consume(ConsumeContext<NotificationReadyV1> context)
     {
         var notification = Validate(context.Message);
-        if (notification.Kind == "dailySummary" && !configuration.GetValue("Features:DailySummaryEnabled", true))
-            return;
-
         var saved = await repository.StoreAsync(notification, context.CancellationToken);
         try
         {

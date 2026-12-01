@@ -35,19 +35,31 @@ public sealed class NotificationsIntegrationTests
     private static readonly DateTime Created = new(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task DisabledSummary_DropsQueuedSummaryButStillDeliversReminder()
+    public async Task SummaryAndReminder_AreDeliveredAndRemainInHistoryAfterRestart()
     {
-        await using var server = await StartAsync(dailySummaryEnabled: false);
+        await using var server = await StartAsync();
         using var owner = server.Client(Token(Owner));
+        await using var hub = server.Hub(Token(Owner));
+        var received = Listen(hub);
+        await hub.StartAsync();
+        var summaryId = Guid.NewGuid();
         var reminderId = Guid.NewGuid();
-        await server.PublishAsync(Ready(Guid.NewGuid()));
+        await server.PublishAsync(Ready(summaryId));
+        Assert.Equal(summaryId.ToString(), (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Id);
         await server.PublishAsync(Ready(reminderId) with
         {
             Kind = "habitReminder", HabitId = "507f1f77bcf86cd799439013", HabitName = "Reading",
             Planned = null, Completed = null, Pending = null
         });
         await WaitUntilAsync(async () => (await History(owner)).Items.Any(item => item.Id == reminderId.ToString()));
-        Assert.Equal(reminderId.ToString(), Assert.Single((await History(owner)).Items).Id);
+        Assert.Contains((await History(owner)).Items, item => item.Id == summaryId.ToString() && item.Kind == "dailySummary");
+        await hub.StopAsync();
+        await server.StopAsync();
+        await using var restarted = await StartAsync(databaseName: server.DatabaseName);
+        using var historyClient = restarted.Client(Token(Owner));
+        var history = await History(historyClient);
+        Assert.Contains(history.Items, item => item.Id == summaryId.ToString());
+        Assert.Contains(history.Items, item => item.Id == reminderId.ToString());
     }
 
     [Fact]
@@ -305,7 +317,7 @@ public sealed class NotificationsIntegrationTests
     }
 
     private static async Task<TestServer> StartAsync(Action<IServiceCollection>? configure = null,
-        string? databaseName = null, string? unavailableMongo = null, bool dailySummaryEnabled = true)
+        string? databaseName = null, string? unavailableMongo = null)
     {
         var settings = RabbitSettings();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -319,8 +331,7 @@ public sealed class NotificationsIntegrationTests
             ["MongoDbSettings:DatabaseName"] = databaseName ?? "notifications_tests_" + Guid.NewGuid().ToString("N"),
             ["RabbitMq:Host"] = settings.Host, ["RabbitMq:Username"] = settings.Username,
             ["RabbitMq:Password"] = settings.Password, ["RabbitMq:VirtualHost"] = settings.VirtualHost,
-            ["JwtSettings:Secret"] = Key, ["JwtSettings:Issuer"] = Issuer, ["JwtSettings:Audience"] = Audience,
-            ["Features:DailySummaryEnabled"] = dailySummaryEnabled.ToString()
+            ["JwtSettings:Secret"] = Key, ["JwtSettings:Issuer"] = Issuer, ["JwtSettings:Audience"] = Audience
         });
         configure?.Invoke(builder.Services);
         var app = NotificationsApplication.Build(builder);

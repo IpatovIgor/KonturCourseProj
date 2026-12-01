@@ -21,21 +21,6 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
 {
     private static readonly DateTimeOffset Evening = new(2026, 11, 19, 20, 0, 0, TimeSpan.Zero);
 
-    [Fact]
-    public async Task DisabledSummaryDoesNotExecuteAnExistingJob()
-    {
-        var clock = new TestClock(Evening);
-        using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
-        var executor = MakeExecutor(http, clock, dailySummaryEnabled: false);
-        var id = await InsertPendingAsync(clock);
-
-        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
-
-        Assert.Equal(JobStatus.Skipped, (await GetAsync(id)).Status);
-        Assert.False(await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
-            .Find(FilterDefinition<OutboxEvent>.Empty).AnyAsync());
-    }
-
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable)]
     [InlineData(HttpStatusCode.TooManyRequests)]
@@ -261,9 +246,9 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
 
     private Task<Job> GetAsync(Guid id) => Jobs.Find(x => x.Id == id).SingleAsync();
 
-    private JobExecutorService MakeExecutor(HttpClient http, TestClock clock, int renewalSeconds = 30, bool dailySummaryEnabled = true)
+    private JobExecutorService MakeExecutor(HttpClient http, TestClock clock, int renewalSeconds = 30)
     {
-        var options = Options.Create(new WorkerOptions { LeaseRenewalSeconds = renewalSeconds, DailySummaryEnabled = dailySummaryEnabled });
+        var options = Options.Create(new WorkerOptions { LeaseRenewalSeconds = renewalSeconds });
         return new JobExecutorService(new JobExecutorRepository(fixture.Database), new MongoOutbox(fixture.Database),
             new MongoTransactions(fixture.MongoClient), new WorkerApiClient(http, options),
             new ScheduleRepository(fixture.Database), new BootstrapReadiness(), options, clock,

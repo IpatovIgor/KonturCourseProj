@@ -45,8 +45,7 @@ public sealed class SchedulerService(
     {
         var now = clock.GetUtcNow();
         await ScheduleHabitsAsync(now, ct);
-        if (options.Value.DailySummaryEnabled)
-            await ScheduleSummariesAsync(now, ct);
+        await ScheduleSummariesAsync(now, ct);
     }
 
     private async Task ScheduleHabitsAsync(DateTimeOffset now, CancellationToken ct)

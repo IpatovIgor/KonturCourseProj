@@ -16,6 +16,5 @@ configMapGenerator:
       - RabbitMq__VirtualHost=habit-tracker
       - RabbitMq__Username=habit-tracker-app
       - Features__NotificationsEnabled=true
-      - Features__DailySummaryEnabled=false
 generatorOptions:
   disableNameSuffixHash: true
