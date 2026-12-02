@@ -5,6 +5,8 @@
 !HabitTracker.Contracts/**
 !HabitTracker.Messaging/
 !HabitTracker.Messaging/**
+!HabitTracker.Observability/
+!HabitTracker.Observability/**
 !WebApplication1/
 !WebApplication1/**
 **/bin/

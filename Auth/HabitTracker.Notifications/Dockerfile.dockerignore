@@ -6,6 +6,8 @@
 !Auth/HabitTracker.Contracts/**
 !Auth/HabitTracker.Messaging/
 !Auth/HabitTracker.Messaging/**
+!Auth/HabitTracker.Observability/
+!Auth/HabitTracker.Observability/**
 !Auth/HabitTracker.Notifications/
 !Auth/HabitTracker.Notifications/**
 **/bin

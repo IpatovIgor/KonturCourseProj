@@ -1,0 +1,21 @@
+groups:
+  - name: habit-tracker
+    rules:
+      - alert: BackendScrapeUnavailable
+        expr: up{job="backend"} == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Metrics unavailable for {{ $labels.service }}'
+      - alert: RabbitMqDeadLetterQueueNotEmpty
+        expr: rabbitmq_detailed_queue_messages{vhost="habit-tracker",queue=~"(worker-habit-events-v1|notifications-ready-v1)_(error|skipped)"} > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'RabbitMQ queue {{ $labels.queue }} contains failed/skipped deliveries'
+      - alert: OutboxOldestUnpublishedTooOld
+        expr: max by (service) (outbox_oldest_unpublished_age_seconds) > 300
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Oldest unpublished outbox record exceeds five minutes in {{ $labels.service }}'

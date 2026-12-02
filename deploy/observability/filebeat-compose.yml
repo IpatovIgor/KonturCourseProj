@@ -1,0 +1,12 @@
+filebeat.inputs:
+  - type: filestream
+    id: habit-tracker-docker
+    paths: ['/var/lib/docker/containers/*/*.log']
+    parsers:
+      - container:
+          stream: stdout
+          format: docker
+output.logstash:
+  hosts: ['logstash:5044']
+logging.level: warning
+logging.metrics.enabled: false

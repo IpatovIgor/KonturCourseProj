@@ -1,0 +1,17 @@
+# Symlinks point into /var/log/pods; mount the whole /var/log read-only.
+filebeat.inputs:
+  - type: filestream
+    id: habit-tracker-kubernetes
+    prospector.scanner.symlinks: true
+    paths:
+      - /var/log/containers/*_habit-tracker_webapi-*.log
+      - /var/log/containers/*_habit-tracker_worker-*.log
+      - /var/log/containers/*_habit-tracker_notifications-*.log
+    parsers:
+      - container:
+          stream: stdout
+          format: auto
+output.logstash:
+  hosts: ['logstash:5044']
+logging.level: warning
+logging.metrics.enabled: false
