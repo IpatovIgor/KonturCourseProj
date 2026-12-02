@@ -61,12 +61,14 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
         var clock = new TestClock(Evening);
         var id = await InsertPendingAsync(clock);
         using var schedule = new Activity("original-schedule-event").Start();
+        schedule.TraceStateString = "test=1";
         await Jobs.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update.Set(x => x.LastTraceParent, schedule.Id));
         using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
         var executor = MakeExecutor(http, clock);
         await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
         Assert.NotNull(execution);
         Assert.Equal(schedule.TraceId, Assert.Single(execution.Links).Context.TraceId);
+        Assert.Equal("test=1", Assert.Single(execution.Links).Context.TraceState);
         Assert.NotEqual(schedule.TraceId, execution.TraceId);
         Assert.Same(schedule, Activity.Current);
         var stored = await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
@@ -296,7 +298,6 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             Assert.Equal(id, first.Event.NotificationId);
             Assert.Equal(first.Event.EventId, first.MessageId);
             Assert.Equal((0, 0, 0), (first.Event.Planned, first.Event.Completed, first.Event.Pending));
-            Assert.Equal("test=1", first.TraceState);
 
             // Simulate a publisher that exited after publish and before recording confirmation.
             var events = fixture.Database.GetCollection<OutboxEvent>("outboxEvents");
@@ -308,6 +309,9 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             var replay = await messages.Reader.ReadAsync(ct);
             Assert.Equal(first.Event.EventId, replay.Event.EventId);
             Assert.Equal(first.Event.NotificationId, replay.Event.NotificationId);
+            Assert.Equal(first.Event.CorrelationId, replay.Event.CorrelationId);
+            Assert.Equal(first.MessageId, replay.MessageId);
+            Assert.Equal(first.TraceState, replay.TraceState);
             await restarted.StopAsync(ct);
         }
         finally

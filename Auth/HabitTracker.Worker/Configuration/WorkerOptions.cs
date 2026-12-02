@@ -4,7 +4,7 @@ public sealed class WorkerOptions
 {
     public string BaseUrl { get; set; } = "http://localhost:5160";
     public string SharedKey { get; set; } = "";
-    
+
     public const string SectionName = "Worker";
 
     public int PollIntervalSeconds { get; set; } = 60;

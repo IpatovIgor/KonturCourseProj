@@ -2,7 +2,6 @@ name: WebAPI tests
 
 on:
   pull_request:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -72,15 +71,9 @@ jobs:
               --logger 'trx;LogFileName=tests.trx' --results-directory "ci-results/integration/$project"
           done
       - name: Verify integration scenarios and unit coverage
-        env:
-          ENFORCE_COVERAGE: ${{ vars.KONTUR_ENFORCE_COVERAGE }}
         shell: bash
         run: |
-          args=(ci-results)
-          if [[ "$ENFORCE_COVERAGE" == true ]]; then
-            args+=(--enforce-coverage)
-          fi
-          python3 scripts/check-ci-results.py "${args[@]}"
+          python3 scripts/check-ci-results.py ci-results --enforce-coverage
       - name: Build RabbitMQ replay tool
         run: dotnet build scripts/replay-message -c Release
       - name: Check RabbitMQ replay routing

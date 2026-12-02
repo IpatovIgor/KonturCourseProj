@@ -27,7 +27,7 @@ public sealed class WorkerInfrastructureFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        using var mongoStartup = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var mongoStartup = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         _mongo = new MongoDbBuilder()
             .WithImage("mongo:7")
             .WithReplicaSet()

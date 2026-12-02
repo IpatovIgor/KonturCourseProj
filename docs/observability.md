@@ -79,6 +79,8 @@ headless Services `webapi-metrics`, `worker-metrics`, `notifications-metrics`
 
 ## Метрики и PromQL
 
+Backend scrape закреплён на `PrometheusText0.0.4` в обеих конфигурациях. Текущий .NET exporter при ответе OpenMetrics переименовывает gauge `tasks_pending_total` в `tasks_pending`. Явный протокол сохраняет имя из контракта и запросов ниже. [Настройка протокола scrape](https://prometheus.io/docs/prometheus/latest/configuration/configuration/#scrape_config)
+
 | Prometheus name | Тип и назначение |
 |---|---|
 | `tasks_pending_total` | Gauge всех pending jobs, включая будущие backoff |

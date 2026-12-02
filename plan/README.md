@@ -164,19 +164,21 @@ RabbitMQ доставляет сообщения зарегистрирован�
 
 ## Соответствие требованиям курса
 
+Текущие результаты и незавершённые проверки см. в [отчёте приёмки](../docs/acceptance.md).
+
 Основа — «Бэкенд от Контура», страницы 4–7, разделы про спринты и требования к проекту. План спринта 3 включает развёрнутый стенд и 75–80% сценариев. Перечень сценариев для подсчёта приведён в плане приёмки.
 
 | Требование | Сейчас | План и проверка |
 |---|---|---|
 | C#, ASP.NET Core, REST и JWT | WebAPI и авторизация работают | [WebAPI](01-webapi.md). Регистрация, вход, CRUD и проверка доступа по владельцу |
 | Валидация и глобальная обработка ошибок | Есть валидация и обработка ошибок привычек | [WebAPI](01-webapi.md). Стабильные ответы для ошибочного запроса и сбоя сервиса |
-| Минимум три микросервиса, Worker и SignalR | Один backend-сервис | [Worker](02-worker.md) и [Notifications](03-notifications.md). Сквозное напоминание и сводка |
+| Минимум три микросервиса, Worker и SignalR | Реализованы WebAPI, Worker и Notifications | [Worker](02-worker.md) и [Notifications](03-notifications.md). Сквозное напоминание и сводка |
 | Users, Tasks/Jobs, Events/Logs, индексы и атомарность | Пользователи, привычки, отметки, индексы и транзакции | [WebAPI](01-webapi.md), [Worker](02-worker.md), [RabbitMQ](04-rabbitmq.md). Схемы, индексы, восстановление после сбоя |
-| RabbitMQ, MassTransit, топология, retry и DLQ | Издатель WebAPI, outbox и тестовая топология реализованы; consumers предстоят | [Топология обмена](04-rabbitmq.md). Повтор, очередь ошибок и доставка после простоя потребителя |
-| Периодические задачи, идемпотентность, lease, состояние | Планируется | [Worker](02-worker.md). Две реплики, истечение lease и один сохранённый результат |
-| Docker, Kubernetes, HTTP `0.0.0.0:80`, health/readiness, env и секреты | Планируется | [Деплой](05-deployment.md). Готовность pod, HTTPS, запуск после перезапуска |
-| Serilog JSON в stdout и ELK, Prometheus, OpenTelemetry и Jaeger | Планируется | [Телеметрия](06-observability.md). Найти логи по `correlationId`, метрики очередей и трассу в Jaeger |
-| CI/CD, локальный запуск, unit >60%, интеграция REST/MQ/БД | Есть xUnit и Vitest | [CI/CD и приёмка](07-ci-cd-and-acceptance.md). Отчёт покрытия, CI на PR, автодеплой и smoke-тест |
+| RabbitMQ, MassTransit, топология, retry и DLQ | Реализованы издатели, outbox, consumers, retry и очереди ошибок | [Топология обмена](04-rabbitmq.md). Повтор, очередь ошибок и доставка после простоя потребителя |
+| Периодические задачи, идемпотентность, lease, состояние | Реализованы, есть unit- и integration-тесты | [Worker](02-worker.md). Две реплики, истечение lease и один сохранённый результат |
+| Docker, Kubernetes, HTTP `0.0.0.0:80`, health/readiness, env и секреты | Есть Compose, Dockerfile, k3s-манифесты и pipeline выкладки | [Деплой](05-deployment.md). Готовность pod, HTTPS, запуск после перезапуска |
+| Serilog JSON в stdout и ELK, Prometheus, OpenTelemetry и Jaeger | Код и конфигурация реализованы, результаты эксплуатации отражаются в отчёте приёмки | [Телеметрия](06-observability.md). Найти логи по `correlationId`, метрики очередей и трассу в Jaeger |
+| CI/CD, локальный запуск, unit >60%, интеграция REST/MQ/БД | CI содержит обязательный порог >60% и отдельные integration-наборы, есть release smoke | [CI/CD и приёмка](07-ci-cd-and-acceptance.md). Отчёт покрытия, CI на PR, автодеплой и smoke-тест |
 
 ## Техническая основа и границы сервисов
 

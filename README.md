@@ -25,6 +25,20 @@ docker compose ps
 
 [Остановка и запуск облачного стенда](docs/stand-operations.md) · [Добавление и изменение модулей](docs/development.md)
 
+## Очереди и события
+
+Обмены имеют тип `fanout`, очереди сохраняются между перезапусками. Версии событий и привязки задаёт `deploy/rabbitmq/definitions.json`.
+
+| Exchange | Очередь | Потребитель |
+|---|---|---|
+| `habit-changed-v1`, `summary-settings-changed-v1` | `worker-habit-events-v1` | Worker |
+| `daily-list-settings-changed-v1`, `time-zone-changed-v1`, `reminder-snoozed-v1` | `worker-habit-events-v1` | Worker |
+| `notification-ready-v1`, `notification-ready-v2` | `notifications-ready-v1` | Notifications |
+
+Временные ошибки consumer повторяются через 1, 5 и 15 секунд. После исчерпания попыток сообщение попадает в `<queue>_error`. Ошибки контракта направляются туда сразу. Сообщения без подходящего consumer попадают в `<queue>_skipped`. Outbox повторяет публикацию с сохранением идентификатора события. Worker использует inbox и lease, Notifications сохраняет уведомления по уникальному ID. [Восстановление сообщений](docs/rabbitmq-operations.md)
+
+[Результаты технической приёмки](docs/acceptance.md)
+
 
 ## Дополнительные функции
 

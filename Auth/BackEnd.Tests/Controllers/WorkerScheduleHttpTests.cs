@@ -19,7 +19,9 @@ public sealed partial class HabitsHttpTests
         await LoginAsync(client, "create-reminder@example.com");
         using var create = await client.PostAsJsonAsync("/api/habits", new
         {
-            name = "Чтение", daysOfWeek = new[] { 1, 3 }, reminder = new { enabled = true, localTime = "00:15" }
+            name = "Чтение",
+            daysOfWeek = new[] { 1, 3 },
+            reminder = new { enabled = true, localTime = "00:15" }
         });
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         var habit = create.Headers.Location!.OriginalString;
@@ -46,7 +48,9 @@ public sealed partial class HabitsHttpTests
         await LoginAsync(client, "invalid-reminder@example.com");
         using var create = await client.PostAsJsonAsync("/api/habits", new
         {
-            name = "Чтение", daysOfWeek = new[] { 1 }, reminder = new { enabled = true, localTime = "25:00" }
+            name = "Чтение",
+            daysOfWeek = new[] { 1 },
+            reminder = new { enabled = true, localTime = "25:00" }
         });
         Assert.Equal(HttpStatusCode.BadRequest, create.StatusCode);
         Assert.Empty((await ReadAsync(await client.GetAsync("/api/habits")))["items"]!.AsArray());

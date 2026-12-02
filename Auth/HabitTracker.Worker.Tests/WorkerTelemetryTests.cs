@@ -5,6 +5,7 @@ using HabitTracker.Worker.Services;
 
 namespace HabitTracker.Worker.Tests;
 
+[Collection("worker-telemetry")]
 public sealed class WorkerTelemetryTests
 {
     [Fact]
