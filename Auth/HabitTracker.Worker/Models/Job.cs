@@ -76,6 +76,9 @@ public sealed class Job
     [BsonElement("lastErrorCode")]
     public string? LastErrorCode { get; set; }
 
+    [BsonElement("lastEventId"), BsonGuidRepresentation(GuidRepresentation.Standard), BsonIgnoreIfNull]
+    public Guid? LastEventId { get; init; }
+
     [BsonElement("lastCorrelationId"), BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid? LastCorrelationId { get; set; }
 

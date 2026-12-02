@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using System.Globalization;
 using HabitTracker.Contracts;
 using HabitTracker.Notifications.Data;
@@ -13,21 +15,34 @@ public sealed class NotificationReadyConsumer(NotificationRepository repository,
 {
     public async Task Consume(ConsumeContext<NotificationReadyV1> context)
     {
-        await SaveAndDeliverAsync(Validate(context.Message), context.CancellationToken);
+        await SaveAndDeliverAsync(Validate(context.Message), context.Message.CorrelationId, context.CancellationToken);
     }
 
     public Task Consume(ConsumeContext<NotificationReadyV2> context) =>
-        SaveAndDeliverAsync(Validate(context.Message), context.CancellationToken);
+        SaveAndDeliverAsync(Validate(context.Message), context.Message.CorrelationId, context.CancellationToken);
 
-    private async Task SaveAndDeliverAsync(Notification notification, CancellationToken ct)
+    private async Task SaveAndDeliverAsync(Notification notification, Guid correlationId, CancellationToken ct)
     {
-        var saved = await repository.StoreAsync(notification, ct);
+        using var activity = Telemetry.ActivitySource.StartActivity("notifications.deliver");
+        activity?.SetBaggage("correlationId", correlationId.ToString("D"));
+        activity?.SetTag("notification.id", notification.Id);
+        activity?.SetTag("notification.kind", notification.Kind);
+        Notification saved;
+        using (var save = Telemetry.ActivitySource.StartActivity("mongodb.notifications.save", ActivityKind.Client))
+        {
+            save?.SetTag("db.system", "mongodb");
+            save?.SetTag("notification.id", notification.Id);
+            save?.SetTag("notification.kind", notification.Kind);
+            try { saved = await repository.StoreAsync(notification, ct); }
+            catch { save?.SetStatus(ActivityStatusCode.Error); throw; }
+        }
         try
         {
             await delivery.SendAsync(saved, ct);
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
+            activity?.SetStatus(ActivityStatusCode.Error);
             throw new NotificationDeliveryException(error);
         }
     }

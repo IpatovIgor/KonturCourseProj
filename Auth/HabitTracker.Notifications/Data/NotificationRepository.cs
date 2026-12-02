@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using HabitTracker.Notifications.Consumers;
 using HabitTracker.Notifications.Contracts;
 using HabitTracker.Notifications.Models;
@@ -74,6 +76,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
 
     public async Task<NotificationPage> HistoryAsync(string userId, int limit, NotificationCursor? cursor, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.history", ActivityKind.Client);
         var owner = Filters.Eq(item => item.UserId, userId);
         var filter = owner;
         if (cursor is { } after)
@@ -92,14 +95,18 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
 
     public async Task<bool> MarkReadAsync(string userId, string id, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.mark_read", ActivityKind.Client);
         var owned = Filters.Eq(item => item.UserId, userId) & Filters.Eq(item => item.Id, id);
         var update = Builders<Notification>.Update.Set(item => item.ReadAtUtc, clock.GetUtcNow().UtcDateTime);
         var result = await _collection.UpdateOneAsync(owned & Unread(), update, cancellationToken: ct);
         return result.MatchedCount > 0 || await _collection.Find(owned).AnyAsync(ct);
     }
 
-    public Task<Notification?> FindOwnedAsync(string owner, string id, CancellationToken ct) =>
-        _collection.Find(item => item.UserId == owner && item.Id == id).FirstOrDefaultAsync(ct)!;
+    public async Task<Notification?> FindOwnedAsync(string owner, string id, CancellationToken ct)
+    {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.find", ActivityKind.Client);
+        return await _collection.Find(item => item.UserId == owner && item.Id == id).FirstOrDefaultAsync(ct);
+    }
 
     private static FilterDefinition<Notification> Unread() => Filters.Eq(item => item.ReadAtUtc, null);
 }

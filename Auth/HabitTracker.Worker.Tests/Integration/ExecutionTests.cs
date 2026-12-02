@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using HabitTracker.Contracts;
@@ -21,6 +23,97 @@ namespace HabitTracker.Worker.Tests.Integration;
 public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
 {
     private static readonly DateTimeOffset Evening = new(2026, 11, 19, 20, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task SuccessfulJobReportsCompletedWhenTracingDisabled()
+    {
+        string? measuredResult = null;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == WorkerTelemetry.MeterName) meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+        {
+            if (instrument.Name == "worker_job_duration")
+                measuredResult = tags.ToArray().Single(tag => tag.Key == "result").Value as string;
+        });
+        listener.Start();
+        var clock = new TestClock(Evening);
+        await InsertPendingAsync(clock);
+        using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
+        var executor = MakeExecutor(http, clock);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        Assert.Equal(JobStatus.Completed, measuredResult);
+    }
+
+    [Fact]
+    public async Task NotificationOutboxCapturesExecutionTraceInsteadOfOldScheduleTrace()
+    {
+        Activity? execution = null;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "HabitTracker",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => { if (activity.OperationName == "worker.job") execution = activity; }
+        };
+        ActivitySource.AddActivityListener(listener);
+        var clock = new TestClock(Evening);
+        var id = await InsertPendingAsync(clock);
+        using var schedule = new Activity("original-schedule-event").Start();
+        await Jobs.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update.Set(x => x.LastTraceParent, schedule.Id));
+        using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
+        var executor = MakeExecutor(http, clock);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        Assert.NotNull(execution);
+        Assert.Equal(schedule.TraceId, Assert.Single(execution.Links).Context.TraceId);
+        Assert.NotEqual(schedule.TraceId, execution.TraceId);
+        Assert.Same(schedule, Activity.Current);
+        var stored = await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .Find(FilterDefinition<OutboxEvent>.Empty).SingleAsync();
+        Assert.True(ActivityContext.TryParse(stored.Context.TraceParent, stored.Context.TraceState, out var saved));
+        Assert.Equal(execution.TraceId, saved.TraceId);
+    }
+
+    [Fact]
+    public async Task PendingCountIncludesFutureBackoffAndExcludesRunningJobs()
+    {
+        long expiredLeases = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == WorkerTelemetry.MeterName) meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            if (instrument.Name == "worker_job_lease_expired")
+            {
+                Interlocked.Add(ref expiredLeases, value);
+                Assert.DoesNotContain(tags.ToArray(), tag => tag.Key.Contains("id", StringComparison.OrdinalIgnoreCase));
+            }
+        });
+        listener.Start();
+        var clock = new TestClock(Evening);
+        var id = await InsertPendingAsync(clock);
+        var collection = fixture.Database.GetCollection<Job>("jobs");
+        await collection.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update
+            .Set(x => x.DueAtUtc, Evening.AddHours(1).UtcDateTime)
+            .Set(x => x.HttpFailureCount, 2));
+        var repository = new JobExecutorRepository(fixture.Database);
+        Assert.Equal(1, await repository.CountPendingAsync(default));
+        Assert.Null(await repository.ClaimAsync("owner", Evening.UtcDateTime, TimeSpan.FromMinutes(2), default));
+        var claimed = await repository.ClaimAsync("owner", Evening.AddHours(1).UtcDateTime, TimeSpan.FromMinutes(2), default);
+        Assert.NotNull(claimed);
+        Assert.Equal(1, claimed.LeaseVersion);
+        Assert.Equal(1, claimed.Attempts);
+        Assert.Equal(0, await repository.CountPendingAsync(default));
+        Assert.Equal(0, expiredLeases);
+        var reclaimed = await repository.ClaimAsync("second-owner", Evening.AddHours(1).AddMinutes(3).UtcDateTime,
+            TimeSpan.FromMinutes(2), default);
+        Assert.NotNull(reclaimed);
+        Assert.Equal(2, reclaimed.LeaseVersion);
+        Assert.Equal(1, expiredLeases);
+    }
 
     [Theory]
     [InlineData(HttpStatusCode.ServiceUnavailable)]

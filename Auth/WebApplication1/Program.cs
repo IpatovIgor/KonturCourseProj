@@ -1,3 +1,4 @@
+using HabitTracker.Observability;
 using BackEnd.Controllers;
 using BackEnd.Data;
 using BackEnd.Services;
@@ -18,6 +19,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddObservability("webapi");
 
 // 1. Подключаем настройки из appsettings.json
 builder.Services.Configure<MongoDbSettings>(
@@ -33,7 +35,7 @@ builder.Services.AddOptions<JwtSettings>()
 // 2. Регистрируем наши сервисы и репозиторий
 // ВАЖНО: Регистрируем интерфейс IUserRepository, а реализацией назначаем UserRepository
 builder.Services.AddSingleton<IMongoClient>(services =>
-    new MongoClient(services.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString));
+    new MongoClient(MongoClientSettings.FromConnectionString(services.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString).WithTelemetry()));
 builder.Services.AddSingleton(services =>
     services.GetRequiredService<IMongoClient>().GetDatabase(
         services.GetRequiredService<IOptions<MongoDbSettings>>().Value.DatabaseName));
@@ -162,6 +164,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+app.UseObservability();
 
 // 6. Включаем Swagger с принудительным OpenAPI 2.0 (чтобы UI не выдавал ошибку)
 if (app.Environment.IsDevelopment())

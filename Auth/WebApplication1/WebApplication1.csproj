@@ -21,4 +21,5 @@
         <ProjectReference Include="..\HabitTracker.Messaging\HabitTracker.Messaging.csproj" />
     </ItemGroup>
 
+  <ItemGroup><ProjectReference Include="..\HabitTracker.Observability\HabitTracker.Observability.csproj" /></ItemGroup>
 </Project>

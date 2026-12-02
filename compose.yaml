@@ -7,6 +7,9 @@ x-app-environment: &app-environment
   RabbitMq__VirtualHost: habit-tracker
   RabbitMq__Username: habit-tracker
   RabbitMq__Password: ${HABIT_TRACKER_RABBIT_PASSWORD:?Set HABIT_TRACKER_RABBIT_PASSWORD in .env}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_TRACES_SAMPLER: always_on
 
 x-backend-healthcheck: &backend-healthcheck
   test:
@@ -22,6 +25,12 @@ x-backend-healthcheck: &backend-healthcheck
   timeout: 4s
   retries: 12
   start_period: 15s
+
+x-backend-logging: &backend-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '3'
 
 services:
   mongo:
@@ -61,6 +70,8 @@ services:
       - rabbit-data:/var/lib/rabbitmq
       - ./deploy/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
       - ./deploy/rabbitmq/bootstrap.sh:/etc/rabbitmq/bootstrap.sh:ro
+      - ./deploy/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./deploy/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
     healthcheck:
       test:
         - CMD
@@ -77,6 +88,7 @@ services:
       timeout: 90s
       retries: 8
   webapi:
+    logging: *backend-logging
     build:
       context: ./Auth
       dockerfile: WebApplication1/Dockerfile
@@ -91,6 +103,7 @@ services:
       rabbitmq: {condition: service_healthy}
     healthcheck: *backend-healthcheck
   worker:
+    logging: *backend-logging
     build:
       context: ./Auth
       dockerfile: HabitTracker.Worker/Dockerfile
@@ -105,6 +118,7 @@ services:
       rabbitmq: {condition: service_healthy}
     healthcheck: *backend-healthcheck
   notifications:
+    logging: *backend-logging
     build:
       context: .
       dockerfile: Auth/HabitTracker.Notifications/Dockerfile
@@ -127,6 +141,91 @@ services:
       worker: {condition: service_healthy}
       notifications: {condition: service_healthy}
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.10
+    profiles: [observability]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: [CMD-SHELL, 'curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+  elasticsearch-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.10
+    profiles: [observability]
+    entrypoint: [bash, /setup/setup-elasticsearch.sh]
+    volumes:
+      - ./deploy/observability:/setup:ro
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.17.10
+    profiles: [observability]
+    environment:
+      LS_JAVA_OPTS: -Xms256m -Xmx256m
+      XPACK_MONITORING_ENABLED: 'false'
+    volumes:
+      - ./deploy/observability/logstash.conf:/usr/share/logstash/pipeline/logstash.conf:ro
+    depends_on:
+      elasticsearch-setup: {condition: service_completed_successfully}
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.17.10
+    profiles: [observability]
+    user: root
+    command: [-e, --strict.perms=false]
+    volumes:
+      - ./deploy/observability/filebeat-compose.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on: [logstash]
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.10
+    profiles: [observability]
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_ENABLED: 'false'
+    ports: ['127.0.0.1:5601:5601']
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+  prometheus:
+    image: prom/prometheus:v3.15.1
+    profiles: [observability]
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=7d]
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports: ['127.0.0.1:9090:9090']
+  jaeger:
+    image: jaegertracing/all-in-one:1.65.0
+    profiles: [observability]
+    environment:
+      COLLECTOR_OTLP_ENABLED: 'true'
+      SPAN_STORAGE_TYPE: badger
+      BADGER_EPHEMERAL: 'false'
+      BADGER_DIRECTORY_VALUE: /tmp/badger/data
+      BADGER_DIRECTORY_KEY: /tmp/badger/key
+      BADGER_SPAN_STORE_TTL: 168h
+    # The image's /tmp is writable by its default non-root uid (10001).
+    volumes: [jaeger-data:/tmp]
+    ports: ['127.0.0.1:16686:16686']
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.120.0
+    profiles: [observability]
+    command: [--config=/etc/otelcol-contrib/config.yaml]
+    volumes:
+      - ./deploy/observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on: [jaeger]
+
 volumes:
   mongo-data:
   rabbit-data:
+  elasticsearch-data:
+  filebeat-data:
+  prometheus-data:
+  jaeger-data:

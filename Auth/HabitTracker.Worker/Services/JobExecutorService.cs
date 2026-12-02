@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using System.Globalization;
 using HabitTracker.Contracts;
 using HabitTracker.Messaging;
@@ -50,27 +52,55 @@ public sealed class JobExecutorService(
 
     internal async Task ExecuteOneAsync(Job job, CancellationToken stoppingToken)
     {
+        var ambient = Activity.Current;
+        var activity = WorkerTelemetry.StartJob(job);
+        job.LastCorrelationId = Correlation(job);
+        using var scope = logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["jobId"] = job.Id,
+            ["correlationId"] = job.LastCorrelationId,
+            ["eventId"] = job.LastEventId
+        });
+        WorkerTelemetry.RecordDelay(job.Kind, (clock.GetUtcNow().UtcDateTime - job.DueAtUtc).TotalSeconds);
+        var result = "error";
         using var lease = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var renewal = RenewLeaseAsync(job, lease);
         var started = clock.GetTimestamp();
         try
         {
             await ExecuteOwnedAsync(job, lease.Token);
+            result = activity?.GetTagItem("job.result") as string ?? job.Status;
         }
         catch (LeaseLostException)
         {
+            result = "lease_lost";
             logger.LogWarning("Job {JobId} lost lease", job.Id);
         }
         catch (OperationCanceledException) when (lease.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
         {
+            result = "lease_lost";
             logger.LogWarning("Job {JobId} cancelled after loss of lease", job.Id);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            result = "cancelled";
+            throw;
+        }
+        catch
+        {
+            activity?.SetStatus(ActivityStatusCode.Error);
+            throw;
         }
         finally
         {
+            WorkerTelemetry.RecordDuration(job.Kind, result, clock.GetElapsedTime(started).TotalSeconds);
+            activity?.SetTag("job.result", result);
             await lease.CancelAsync();
             await renewal;
-            logger.LogDebug("Job {JobId} ({Kind}), correlation {CorrelationId}, took {ElapsedMs} ms",
-                job.Id, job.Kind, job.LastCorrelationId, clock.GetElapsedTime(started).TotalMilliseconds);
+            logger.LogInformation("Job {JobId} ({Kind}) finished {Result} in {Duration} ms",
+                job.Id, job.Kind, result, clock.GetElapsedTime(started).TotalMilliseconds);
+            activity?.Dispose();
+            Activity.Current = ambient;
         }
     }
 
@@ -126,6 +156,7 @@ public sealed class JobExecutorService(
         }
         catch (WorkerApiTransientException ex)
         {
+            WorkerTelemetry.RecordRetry(job.Kind);
             zone = await GetTimeZoneAsync(job, ct);
             var now = clock.GetUtcNow();
             var failures = job.HttpFailureCount + 1;
@@ -221,7 +252,7 @@ public sealed class JobExecutorService(
 
             if (currentStatus == JobStatus.Completed)
                 await outbox.InsertAsync(session, notification,
-                    new EventContext(notification.CorrelationId, job.LastTraceParent, job.LastTraceState), ct);
+                    EventContext.Capture(notification.CorrelationId), ct);
             return currentStatus;
         }, ct);
         LogTransition(job, status);
@@ -229,7 +260,7 @@ public sealed class JobExecutorService(
 
     private async Task CompleteV2Async(Job job, NotificationReadyV2 notification, CancellationToken ct, long revision, string zone)
     {
-        await transactions.RunAsync(async session =>
+        var status = await transactions.RunAsync(async session =>
         {
             var now = clock.GetUtcNow();
             var valid = IsJobDate(job, zone, now);
@@ -237,9 +268,10 @@ public sealed class JobExecutorService(
                 valid ? JobStatus.Completed : JobStatus.Skipped, valid ? null : "stale_local_date", ct, revision: revision))
                 throw new LeaseLostException();
             if (valid) await outbox.InsertAsync(session, notification,
-                new EventContext(notification.CorrelationId, job.LastTraceParent, job.LastTraceState), ct);
-            return true;
+                EventContext.Capture(notification.CorrelationId), ct);
+            return valid ? JobStatus.Completed : JobStatus.Skipped;
         }, ct);
+        LogTransition(job, status);
     }
 
     private async Task FinishAsync(Job job, string status, string reason, CancellationToken ct,
@@ -269,9 +301,14 @@ public sealed class JobExecutorService(
         LogTransition(job, JobStatus.Pending);
     }
 
-    private void LogTransition(Job job, string status) =>
+    private void LogTransition(Job job, string status)
+    {
+        job.Status = status;
+        Activity.Current?.SetTag("job.result", status);
+        if (status == JobStatus.Failed) Activity.Current?.SetStatus(ActivityStatusCode.Error);
         logger.LogInformation("Job {JobId} ({Kind}), correlation {CorrelationId}, transitioned to {Status}",
             job.Id, job.Kind, job.LastCorrelationId, status);
+    }
 
     private static Guid Correlation(Job job) =>
         job.LastCorrelationId is { } id && id != Guid.Empty ? id : Guid.NewGuid();

@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <ProjectReference Include="..\HabitTracker.Observability\HabitTracker.Observability.csproj" />
         <ProjectReference Include="..\HabitTracker.Contracts\HabitTracker.Contracts.csproj" />
         <PackageReference Include="MassTransit.RabbitMQ" Version="$(MassTransitVersion)" />
         <PackageReference Include="MongoDB.Driver" Version="3.13.0" />
