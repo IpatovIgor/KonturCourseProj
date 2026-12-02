@@ -11,6 +11,50 @@ public sealed class NotificationPayloadTests
     private static NotificationReadyV1 Event => new(Guid.NewGuid(), Utc, Guid.NewGuid(), Guid.NewGuid(),
         "507F1F77BCF86CD799439011", "dailySummary", "2026-11-15", Utc, Planned: 0, Completed: 0, Pending: 0);
 
+    [Theory]
+    [InlineData("morningPlan")]
+    [InlineData("eveningPending")]
+    public void ListPayloadPreservesSnapshotAndCanonicalIds(string kind)
+    {
+        var message = new NotificationReadyV2(Guid.NewGuid(), Utc, Guid.NewGuid(), Guid.NewGuid(),
+            Event.UserId, kind, Event.LocalDate, Utc,
+            Items: [new("507F1F77BCF86CD799439012", "Reading")]);
+        var dto = NotificationDto.From(NotificationReadyConsumer.Validate(message));
+        Assert.Equal(kind, dto.Kind);
+        Assert.Equal("507f1f77bcf86cd799439012", Assert.Single(dto.Items!).HabitId);
+        Assert.Equal("Reading", Assert.Single(dto.Items!).HabitName);
+    }
+
+    [Fact]
+    public void SnoozeRequiresOriginalIdentity()
+    {
+        var message = new NotificationReadyV2(Guid.NewGuid(), Utc, Guid.NewGuid(), Guid.NewGuid(),
+            Event.UserId, "habitReminderSnooze", Event.LocalDate, Utc,
+            HabitId: "507f1f77bcf86cd799439012", HabitName: "Reading");
+        Assert.Throws<NotificationContractException>(() => NotificationReadyConsumer.Validate(message));
+        var original = Guid.NewGuid();
+        var dto = NotificationDto.From(NotificationReadyConsumer.Validate(message with { OriginalNotificationId = original }));
+        Assert.Equal(original.ToString("D"), dto.OriginalNotificationId);
+    }
+
+    [Fact]
+    public void ListRejectsEmptyInvalidAndDuplicateHabits()
+    {
+        var message = new NotificationReadyV2(Guid.NewGuid(), Utc, Guid.NewGuid(), Guid.NewGuid(),
+            Event.UserId, "eveningPending", Event.LocalDate, Utc,
+            Items: [new("507f1f77bcf86cd799439012", "Reading")]);
+        foreach (var invalid in new[]
+        {
+            message with { Items = [] },
+            message with { Items = null },
+            message with { Items = [new("bad", "Reading")] },
+            message with { Items = [new(Event.UserId, " ")] },
+            message with { Items = [new(Event.UserId, "A"), new(Event.UserId.ToLowerInvariant(), "B")] },
+            message with { Kind = "unknown" }
+        })
+            Assert.Throws<NotificationContractException>(() => NotificationReadyConsumer.Validate(invalid));
+    }
+
     [Fact]
     public void ReminderUsesCanonicalIdsAndIgnoresSummaryCounters()
     {

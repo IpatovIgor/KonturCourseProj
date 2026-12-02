@@ -55,8 +55,10 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app: worker
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [worker, notifications]
       ports:
         - {protocol: TCP, port: 80}
 ---
@@ -66,8 +68,10 @@ metadata:
   name: allow-worker-egress-to-webapi
 spec:
   podSelector:
-    matchLabels:
-      app: worker
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [worker, notifications]
   policyTypes: [Egress]
   egress:
     - to:

@@ -11,6 +11,7 @@ internal static class ScheduleValidation
             snapshot.Revision < 0 || snapshot.Status is not ("active" or "archived") ||
             !IsDate(snapshot.StartDate) || !IsTime(snapshot.ReminderLocalTime) ||
             (snapshot.ReminderFirstEligibleDate is { } first && !IsDate(first)) ||
+            (snapshot.ReminderSettingsChangedAtUtc is { Kind: not DateTimeKind.Utc }) ||
             !IsZone(snapshot.TimeZoneId) || snapshot.ScheduleVersions is not { Length: > 0 })
             throw new InvalidScheduleException("Invalid habit snapshot.");
 

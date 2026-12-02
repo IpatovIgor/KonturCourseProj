@@ -16,7 +16,7 @@ public sealed class SchedulerService(
     BootstrapReadiness readiness,
     IOptions<WorkerOptions> options,
     TimeProvider clock,
-    ILogger<SchedulerService> logger) : BackgroundService
+    ILogger<SchedulerService> logger, ExtendedSchedules? extended = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -43,6 +43,7 @@ public sealed class SchedulerService(
 
     internal async Task TickAsync(CancellationToken ct)
     {
+        if (extended is not null) await extended.TickAsync(ct);
         var now = clock.GetUtcNow();
         await ScheduleHabitsAsync(now, ct);
         await ScheduleSummariesAsync(now, ct);

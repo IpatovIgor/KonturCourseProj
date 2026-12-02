@@ -103,12 +103,6 @@ public sealed class JobExecutorService(
     {
         var zone = await GetTimeZoneAsync(job, ct);
         var requestStarted = clock.GetUtcNow();
-        if (!IsJobDate(job, zone, requestStarted))
-        {
-            await FinishAsync(job, JobStatus.Skipped, "stale_local_date", ct);
-            return;
-        }
-
         Eligibility result;
         try
         {
@@ -135,19 +129,23 @@ public sealed class JobExecutorService(
             zone = await GetTimeZoneAsync(job, ct);
             var now = clock.GetUtcNow();
             var failures = job.HttpFailureCount + 1;
-            if (!IsJobDate(job, zone, now))
+            if (job.Kind != JobKind.HabitReminderSnooze && !IsJobDate(job, zone, now))
                 await FinishAsync(job, JobStatus.Skipped, "stale_local_date", ct, failures);
             else if (failures >= JobLease.MaxTransientHttpFailures)
                 await FinishAsync(job, JobStatus.Failed, ex.Message, ct, failures);
             else
-                await RetryAsync(job, zone, now + JobLease.Backoff(failures), ex.Message, ct, failures);
+                await RetryAsync(job, zone, now + JobLease.Backoff(failures), ex.Message, ct, failures,
+                    validateDate: job.Kind != JobKind.HabitReminderSnooze);
             return;
         }
 
         zone = await GetTimeZoneAsync(job, ct);
+        zone = result.TimeZoneId ?? zone;
         var checkedAt = clock.GetUtcNow();
         if (!IsJobDate(job, zone, checkedAt))
             await FinishAsync(job, JobStatus.Skipped, "stale_local_date", ct);
+        else if (result.V2Notification is not null)
+            await CompleteV2Async(job, result.V2Notification, ct, result.Revision, zone);
         else if (result.Notification is not null)
             await CompleteAsync(job, result.Notification, ct, result.Revision, zone);
         else if (result.NextDueAt is { } next)
@@ -164,26 +162,39 @@ public sealed class JobExecutorService(
 
     private async Task<Eligibility> ReadEligibilityAsync(Job job, CancellationToken ct)
     {
-        if (job.Kind == JobKind.HabitReminder)
+        if (job.Kind is JobKind.HabitReminder or JobKind.HabitReminderSnooze)
         {
-            var answer = await api.ReminderAsync(job.UserId, job.HabitKey, job.LocalDate, ct);
+            var answer = await api.ReminderAsync(job.UserId, job.HabitKey, job.LocalDate, ct, job.Kind == JobKind.HabitReminderSnooze);
             var now = clock.GetUtcNow().UtcDateTime;
+            if (job.Kind == JobKind.HabitReminderSnooze)
+                return new(answer.Revision, null, null, V2Notification: answer.Eligible
+                    ? new NotificationReadyV2(Guid.NewGuid(), now, Correlation(job), job.Id, job.UserId,
+                        job.Kind, job.LocalDate, now, HabitId: job.HabitKey, HabitName: answer.HabitName,
+                        OriginalNotificationId: job.OriginalNotificationId) : null, TimeZoneId: answer.TimeZoneId);
             return new(answer.Revision, answer.NextDueAtUtc, answer.Eligible
                 ? new NotificationReadyV1(Guid.NewGuid(), now, Correlation(job), job.Id, job.UserId,
                     job.Kind, job.LocalDate, now, HabitId: job.HabitKey, HabitName: answer.HabitName)
-                : null, answer.ScheduledDueAtUtc?.UtcDateTime);
+                : null, answer.ScheduledDueAtUtc?.UtcDateTime, TimeZoneId: answer.TimeZoneId);
         }
 
+        if (job.Kind is JobKind.MorningPlan or JobKind.EveningPending)
+        {
+            var answer = await api.DailyListAsync(job.UserId, job.Kind, job.LocalDate, ct);
+            var now = clock.GetUtcNow().UtcDateTime;
+            return new(answer.Revision, answer.NextDueAtUtc, null, V2Notification: answer.Eligible && answer.Items.Length > 0
+                ? new NotificationReadyV2(Guid.NewGuid(), now, Correlation(job), job.Id, job.UserId, job.Kind,
+                    job.LocalDate, now, Items: answer.Items) : null, TimeZoneId: answer.TimeZoneId);
+        }
         var summary = await api.SummaryAsync(job.UserId, job.LocalDate, ct);
         var created = clock.GetUtcNow().UtcDateTime;
         return new(summary.Revision, summary.NextDueAtUtc, summary.Eligible
             ? new NotificationReadyV1(Guid.NewGuid(), created, Correlation(job), job.Id, job.UserId,
                 job.Kind, job.LocalDate, created, Planned: summary.Planned, Completed: summary.Completed, Pending: summary.Pending)
-            : null);
+            : null, TimeZoneId: summary.TimeZoneId);
     }
 
     private async Task<string> GetTimeZoneAsync(Job job, CancellationToken ct) =>
-        (job.Kind == JobKind.HabitReminder
+        (job.Kind is JobKind.HabitReminder or JobKind.HabitReminderSnooze
             ? await schedules.HabitTimeZoneAsync(job.HabitKey, ct)
             : await schedules.SummaryTimeZoneAsync(job.UserId, ct)) ?? job.TimeZoneId;
 
@@ -191,8 +202,8 @@ public sealed class JobExecutorService(
         NotificationCalendar.LocalDate(time, zone).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == job.LocalDate;
 
     private Task RetryAsync(Job job, string zone, DateTimeOffset due, string reason, CancellationToken ct,
-        int? failures = null, long? revision = null) =>
-        IsJobDate(job, zone, due) && IsJobDate(job, zone, clock.GetUtcNow())
+        int? failures = null, long? revision = null, bool validateDate = true) =>
+        !validateDate || IsJobDate(job, zone, due) && IsJobDate(job, zone, clock.GetUtcNow())
             ? RescheduleAsync(job, due.UtcDateTime, failures, reason, ct, revision)
             : FinishAsync(job, JobStatus.Skipped, "stale_local_date", ct, failures, revision);
 
@@ -214,6 +225,21 @@ public sealed class JobExecutorService(
             return currentStatus;
         }, ct);
         LogTransition(job, status);
+    }
+
+    private async Task CompleteV2Async(Job job, NotificationReadyV2 notification, CancellationToken ct, long revision, string zone)
+    {
+        await transactions.RunAsync(async session =>
+        {
+            var now = clock.GetUtcNow();
+            var valid = IsJobDate(job, zone, now);
+            if (!await jobs.FinishAsync(session, job.Id, Owner, job.LeaseVersion, now.UtcDateTime,
+                valid ? JobStatus.Completed : JobStatus.Skipped, valid ? null : "stale_local_date", ct, revision: revision))
+                throw new LeaseLostException();
+            if (valid) await outbox.InsertAsync(session, notification,
+                new EventContext(notification.CorrelationId, job.LastTraceParent, job.LastTraceState), ct);
+            return true;
+        }, ct);
     }
 
     private async Task FinishAsync(Job job, string status, string reason, CancellationToken ct,
@@ -251,5 +277,5 @@ public sealed class JobExecutorService(
         job.LastCorrelationId is { } id && id != Guid.Empty ? id : Guid.NewGuid();
 
     private sealed record Eligibility(long Revision, DateTimeOffset? NextDueAt, NotificationReadyV1? Notification,
-        DateTime? ScheduledDueAtUtc = null);
+        DateTime? ScheduledDueAtUtc = null, NotificationReadyV2? V2Notification = null, string? TimeZoneId = null);
 }

@@ -180,7 +180,7 @@ kubectl diff -f habit-tracker-release.yaml
 ```sh
 (
   set -e
-  for app in notifications worker webapi frontend; do
+  for app in notifications webapi worker frontend; do
     kubectl apply -f habit-tracker-release.yaml -l "app=$app"
     kubectl -n habit-tracker rollout status "deployment/$app" --timeout=360s
   done
@@ -191,3 +191,27 @@ kubectl diff -f habit-tracker-release.yaml
 Сохраните YAML каждого успешного релиза. Чтобы откатить приложения, примените YAML предыдущего релиза с его digest и повторите rollout и smoke-проверку. Перед откатом на образы до спринта 3 выполните [миграцию отката](../plan/05-deployment.md#откат-на-версию-до-спринта-3).
 
 После запуска проверьте регистрацию, список привычек, SignalR и доставку напоминания. Проверьте, что публичный `/internal/v1/habit-schedules` возвращает `404`, а RabbitMQ Management доступна через административный `kubectl port-forward -n habit-tracker svc/rabbitmq 15672:15672`. Панели телеметрии подключаются по [отдельному плану](../plan/06-observability.md).
+
+
+## Включение дополнительных сценариев
+
+Перед релизом обновить определения RabbitMQ и bootstrap из той же версии. Применить сетевые политики от имени администратора, чтобы Notifications мог проверить актуальный календарь в WebAPI. Эти политики находятся в инфраструктурном наборе и применяются отдельно от пакета CD приложений.
+
+```sh
+kubectl -n habit-tracker apply -f deploy/k8s/infra/network-policies.yaml
+```
+
+Все новые consumers поддерживают старые контракты v1. Для первого облачного обновления оставить `Features__HabitExtensionsEnabled=false` в `backend-config`. В этом режиме регистрация и обычные операции с привычками сохраняют прежнюю схему BSON. Обновить Notifications, WebAPI, Worker и frontend, дождаться готовности всех реплик. После проверки регистрации, входа и операций с привычками администратор включает функции и перезапускает WebAPI и Notifications.
+
+```sh
+kubectl -n habit-tracker patch configmap backend-config --type=merge -p '{"data":{"Features__HabitExtensionsEnabled":"true"}}'
+kubectl -n habit-tracker rollout restart deployment/webapi deployment/notifications
+kubectl -n habit-tracker rollout status deployment/webapi
+kubectl -n habit-tracker rollout status deployment/notifications
+```
+
+Compose включает функции локально. Notifications получает внутренний адрес WebAPI и ключ Worker, а сетевая политика разрешает его запросы в WebAPI для проверки текущего календаря. Bootstrap Worker имеет новую версию маркера и загружает пользовательские календари и дневные списки.
+
+До первой активации функций допустим откат на предыдущие образы, если база ещё содержит только прежнюю схему BSON. После активации выбрать для отката версию, которая читает новые поля User, Habit и проекций Worker и поддерживает новые контракты событий. Возврат флага в `false` останавливает новые операции, но уже сохранённые поля, outbox и сообщения требуют совместимых читателей. При планировании отката на более старый код сначала подготовить и проверить промежуточный релиз с совместимыми читателями. Изменять или удалять пользовательские данные для отката эта процедура не предусматривает.
+
+На стенде проверить утренний список, вечерний остаток, смену пояса, паузу и однократный повтор, затем проверить очереди ошибок.

@@ -9,10 +9,35 @@ public sealed class ScheduleCalculatorTests
 
     private static HabitSchedule Habit(string tz, string time, params int[] days) => new()
     {
-        Id = "h1", UserId = "u1", Revision = 1, Status = "active", StartDate = "2026-01-01",
+        Id = "h1",
+        UserId = "u1",
+        Revision = 1,
+        Status = "active",
+        StartDate = "2026-01-01",
         ScheduleVersions = new[] { new ScheduleVersion { EffectiveFrom = "2026-01-01", DaysOfWeek = days } },
-        TimeZoneId = tz, ReminderEnabled = true, ReminderLocalTime = time
+        TimeZoneId = tz,
+        ReminderEnabled = true,
+        ReminderLocalTime = time
     };
+
+    [Fact]
+    public void PauseLongerThanAWeekSkipsToFirstScheduledDayAfterPause()
+    {
+        var habit = new HabitSchedule
+        {
+            Id = "h1",
+            UserId = "u1",
+            Status = "active",
+            StartDate = "2026-01-01",
+            ReminderEnabled = true,
+            ReminderLocalTime = "20:00",
+            TimeZoneId = "UTC",
+            ScheduleVersions = [new() { EffectiveFrom = "2026-01-01", DaysOfWeek = [1] }],
+            Pauses = [new("2026-11-16", "2026-12-01")]
+        };
+        var result = new ScheduleCalculator().NextHabitDue(habit, DateTimeOffset.Parse("2026-11-16T10:00:00Z"), null);
+        Assert.Equal("2026-12-07", result?.LocalDate);
+    }
 
     [Fact]
     public void TomorrowScheduleDoesNotReplaceToday()
@@ -20,8 +45,13 @@ public sealed class ScheduleCalculatorTests
         var now = new DateTimeOffset(2026, 11, 16, 9, 0, 0, TimeSpan.Zero);
         var habit = new HabitSchedule
         {
-            Id = "h1", UserId = "u1", Status = "active", StartDate = "2026-11-01",
-            ReminderEnabled = true, ReminderLocalTime = "20:00", TimeZoneId = "UTC",
+            Id = "h1",
+            UserId = "u1",
+            Status = "active",
+            StartDate = "2026-11-01",
+            ReminderEnabled = true,
+            ReminderLocalTime = "20:00",
+            TimeZoneId = "UTC",
             ScheduleVersions =
             [
                 new() { EffectiveFrom = "2026-11-01", DaysOfWeek = [1] },
@@ -39,7 +69,10 @@ public sealed class ScheduleCalculatorTests
         var now = new DateTimeOffset(2026, 11, 16, 22, 0, 0, TimeSpan.Zero);
         var schedule = new SummarySchedule
         {
-            Id = "u1", Enabled = true, LocalTime = "01:00", TimeZoneId = "Asia/Yekaterinburg"
+            Id = "u1",
+            Enabled = true,
+            LocalTime = "01:00",
+            TimeZoneId = "Asia/Yekaterinburg"
         };
         var slot = new ScheduleCalculator().NextSummaryDue(schedule, now, "2026-11-15");
         Assert.Equal("2026-11-17", slot?.LocalDate);
@@ -87,9 +120,15 @@ public sealed class ScheduleCalculatorTests
         var habit = Habit("UTC", "20:00", EveryDay);
         var disabled = new HabitSchedule
         {
-            Id = habit.Id, UserId = habit.UserId, Revision = habit.Revision, Status = habit.Status,
-            StartDate = habit.StartDate, ScheduleVersions = habit.ScheduleVersions, TimeZoneId = habit.TimeZoneId,
-            ReminderEnabled = false, ReminderLocalTime = habit.ReminderLocalTime
+            Id = habit.Id,
+            UserId = habit.UserId,
+            Revision = habit.Revision,
+            Status = habit.Status,
+            StartDate = habit.StartDate,
+            ScheduleVersions = habit.ScheduleVersions,
+            TimeZoneId = habit.TimeZoneId,
+            ReminderEnabled = false,
+            ReminderLocalTime = habit.ReminderLocalTime
         };
         Assert.Null(calc.NextHabitDue(disabled, now, null));
     }

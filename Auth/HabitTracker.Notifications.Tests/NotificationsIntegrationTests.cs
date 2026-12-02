@@ -35,6 +35,48 @@ public sealed class NotificationsIntegrationTests
     private static readonly DateTime Created = new(2026, 11, 15, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
+    public async Task DailyListsReachSignalRAndSnoozeEndpointIsOwnerScopedAndIdempotent()
+    {
+        await using var server = await StartAsync(services =>
+        {
+            services.AddSingleton<IAccountCalendar>(new TestCalendar());
+            services.AddSingleton<TimeProvider>(new FixedNotificationClock());
+        });
+        using var owner = server.Client(Token(Owner));
+        using var other = server.Client(Token(Other));
+        await using var hub = server.Hub(Token(Owner));
+        var delivered = Listen(hub);
+        await hub.StartAsync();
+        var list = new NotificationReadyV2(Guid.NewGuid(), Created, Guid.NewGuid(), Guid.NewGuid(), Owner,
+            "morningPlan", "2026-11-15", Created, Items: [new("507f1f77bcf86cd799439013", "Reading")]);
+        await server.PublishAsync(list);
+        var live = await delivered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("Reading", Assert.Single(live.Items!).HabitName);
+        Assert.Equal(list.NotificationId.ToString(), live.Id);
+
+        var originalId = Guid.NewGuid();
+        await server.PublishAsync(Ready(originalId) with
+        {
+            Kind = "habitReminder",
+            HabitId = "507f1f77bcf86cd799439013",
+            HabitName = "Reading",
+            Planned = null,
+            Completed = null,
+            Pending = null
+        });
+        await WaitUntilAsync(async () => (await History(owner)).Items.Any(item => item.Id == originalId.ToString()));
+        var path = $"/api/notifications/{originalId}/snooze";
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync(path, null)).StatusCode);
+        using var first = await owner.PostAsync(path, null);
+        using var repeated = await owner.PostAsync(path, null);
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, repeated.StatusCode);
+        Assert.Equal(await first.Content.ReadAsStringAsync(), await repeated.Content.ReadAsStringAsync());
+        Assert.Equal(Created.AddMinutes(30), (await History(owner)).Items.Single(item => item.Id == originalId.ToString()).SnoozeDueAtUtc);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync($"/api/notifications/{list.NotificationId}/snooze", null)).StatusCode);
+    }
+
+    [Fact]
     public async Task SummaryAndReminder_AreDeliveredAndRemainInHistoryAfterRestart()
     {
         await using var server = await StartAsync();
@@ -48,8 +90,12 @@ public sealed class NotificationsIntegrationTests
         Assert.Equal(summaryId.ToString(), (await received.Task.WaitAsync(TimeSpan.FromSeconds(10))).Id);
         await server.PublishAsync(Ready(reminderId) with
         {
-            Kind = "habitReminder", HabitId = "507f1f77bcf86cd799439013", HabitName = "Reading",
-            Planned = null, Completed = null, Pending = null
+            Kind = "habitReminder",
+            HabitId = "507f1f77bcf86cd799439013",
+            HabitName = "Reading",
+            Planned = null,
+            Completed = null,
+            Pending = null
         });
         await WaitUntilAsync(async () => (await History(owner)).Items.Any(item => item.Id == reminderId.ToString()));
         Assert.Contains((await History(owner)).Items, item => item.Id == summaryId.ToString() && item.Kind == "dailySummary");
@@ -291,8 +337,11 @@ public sealed class NotificationsIntegrationTests
         var uri = new Uri(settings.Host);
         return new ConnectionFactory
         {
-            HostName = uri.Host, Port = uri.Port, VirtualHost = settings.VirtualHost,
-            UserName = settings.Username, Password = settings.Password
+            HostName = uri.Host,
+            Port = uri.Port,
+            VirtualHost = settings.VirtualHost,
+            UserName = settings.Username,
+            Password = settings.Password
         }.CreateConnectionAsync(ct);
     }
 
@@ -329,9 +378,14 @@ public sealed class NotificationsIntegrationTests
         {
             ["MongoDbSettings:ConnectionString"] = unavailableMongo ?? Required("KONTUR_TEST_MONGO_URI"),
             ["MongoDbSettings:DatabaseName"] = databaseName ?? "notifications_tests_" + Guid.NewGuid().ToString("N"),
-            ["RabbitMq:Host"] = settings.Host, ["RabbitMq:Username"] = settings.Username,
-            ["RabbitMq:Password"] = settings.Password, ["RabbitMq:VirtualHost"] = settings.VirtualHost,
-            ["JwtSettings:Secret"] = Key, ["JwtSettings:Issuer"] = Issuer, ["JwtSettings:Audience"] = Audience
+            ["RabbitMq:Host"] = settings.Host,
+            ["RabbitMq:Username"] = settings.Username,
+            ["RabbitMq:Password"] = settings.Password,
+            ["RabbitMq:VirtualHost"] = settings.VirtualHost,
+            ["Features:HabitExtensionsEnabled"] = "true",
+            ["JwtSettings:Secret"] = Key,
+            ["JwtSettings:Issuer"] = Issuer,
+            ["JwtSettings:Audience"] = Audience
         });
         configure?.Invoke(builder.Services);
         var app = NotificationsApplication.Build(builder);
@@ -375,6 +429,10 @@ public sealed class NotificationsIntegrationTests
         public Task PublishAsync(NotificationReadyV1 message) =>
             NotificationsIntegrationTests.PublishAsync(app.Services.GetRequiredService<IBus>(), message, CancellationToken.None);
 
+        public Task PublishAsync(NotificationReadyV2 message) =>
+            app.Services.GetRequiredService<IBus>().Publish(message,
+                context => EventContext.Capture(message.CorrelationId).Apply(context, message.EventId));
+
         public Task StopAsync() => app.StopAsync();
 
         public async ValueTask DisposeAsync()
@@ -390,6 +448,16 @@ public sealed class NotificationsIntegrationTests
     private sealed class TestDelivery(Func<Models.Notification, CancellationToken, Task> send) : INotificationDelivery
     {
         public Task SendAsync(Models.Notification notification, CancellationToken ct) => send(notification, ct);
+    }
+
+    private sealed class FixedNotificationClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(Created);
+    }
+
+    private sealed class TestCalendar : IAccountCalendar
+    {
+        public Task<string> TimeZoneAsync(string userId, CancellationToken ct) => Task.FromResult("Asia/Yekaterinburg");
     }
 }
 

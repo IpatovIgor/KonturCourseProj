@@ -30,6 +30,8 @@ services:
   rabbitmq:
     image: rabbitmq:4.1-management
     environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2 +A 4"
+      RABBITMQ_CTL_ERL_ARGS: "+S 1:1 +A 1"
       RABBITMQ_DEFAULT_USER: webapi-test
       RABBITMQ_DEFAULT_PASS: webapi-test-only
       RABBITMQ_DEFAULT_VHOST: habit-tracker

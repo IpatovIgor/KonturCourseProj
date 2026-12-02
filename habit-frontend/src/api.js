@@ -33,6 +33,13 @@ export function createHabitsApi(token, onUnauthorized) {
 
   return {
     notifications: createNotificationsApi(http),
+    features: (signal) => data(http.get('/features', { signal })),
+    profile: (signal) => data(http.get('/profile', { signal })),
+    saveTimeZone: (timeZoneId) => data(http.put('/profile/timezone', { timeZoneId })),
+    aggregateStatistics: (params, signal) => data(http.get('/statistics', { params, signal })),
+    pause: (id, signal) => data(http.get(habit(id) + '/pause', { signal })),
+    savePause: (id, fields) => data(http.put(habit(id) + '/pause', fields)),
+    endPause: (id) => data(http.delete(habit(id) + '/pause')),
     today: (signal) => data(http.get('/habits/today', { signal })),
     list: (status, page, signal) => data(http.get('/habits', { params: { status, page, pageSize: 20 }, signal })),
     get: (id, signal) => data(http.get(habit(id), { signal })),

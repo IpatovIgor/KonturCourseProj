@@ -1,6 +1,7 @@
 name: habit-tracker
 
 x-app-environment: &app-environment
+  Features__HabitExtensionsEnabled: true
   MongoDbSettings__ConnectionString: mongodb://mongo:27017/?replicaSet=rs0
   RabbitMq__Host: rabbitmq
   RabbitMq__VirtualHost: habit-tracker
@@ -110,6 +111,8 @@ services:
     environment:
       <<: *app-environment
       MongoDbSettings__DatabaseName: habit_tracker_notifications
+      WorkerApi__BaseUrl: http://webapi
+      WorkerApi__SharedKey: ${HABIT_TRACKER_WORKER_KEY:?Set HABIT_TRACKER_WORKER_KEY in .env}
       JwtSettings__Secret: ${HABIT_TRACKER_JWT_SECRET:?Set HABIT_TRACKER_JWT_SECRET in .env}
     depends_on:
       mongo: {condition: service_healthy}

@@ -54,6 +54,7 @@ builder.Services.AddSingleton<MongoTransactions>();
 builder.Services.AddSingleton<ScheduleCalculator>();
 builder.Services.AddSingleton<ScheduleProjector>();
 builder.Services.AddSingleton<ScheduleInbox>();
+builder.Services.AddSingleton<ExtendedSchedules>();
 builder.Services.AddSingleton<MongoIndexInitializer>();
 builder.Services.AddSingleton<BootstrapReadiness>();
 builder.Services.AddSingleton<ScheduleRepository>();
@@ -65,6 +66,9 @@ builder.Services.AddHttpClient<WorkerApiClient>().ConfigurePrimaryHttpMessageHan
 builder.Services.AddHostedService<WorkerIndexStartup>();
 builder.Services.AddMassTransit(reg =>
 {
+    reg.AddConsumer<DailyListSettingsChangedConsumer>();
+    reg.AddConsumer<TimeZoneChangedConsumer>();
+    reg.AddConsumer<ReminderSnoozedConsumer>();
     reg.AddConsumer<HabitChangedConsumer>();
     reg.AddConsumer<SummarySettingsChangedConsumer>();
     reg.UsingRabbitMq((context, bus) =>

@@ -78,6 +78,11 @@ public static class NotificationsApplication
         services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
         services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
         services.AddSingleton<NotificationRepository>();
+        services.AddSingleton<MongoOutbox>();
+        services.AddSingleton<SnoozeService>();
+        services.AddHttpClient<AccountCalendarClient>(http => http.Timeout = TimeSpan.FromSeconds(10));
+        services.TryAddSingleton<IAccountCalendar>(sp => sp.GetRequiredService<AccountCalendarClient>());
+        services.AddHostedService<OutboxPublisher>();
         services.AddSingleton<MongoIndexInitializer>();
         services.AddHostedService(sp => sp.GetRequiredService<MongoIndexInitializer>());
         services.AddHealthChecks().AddCheck<NotificationsReadinessCheck>("notifications-storage",

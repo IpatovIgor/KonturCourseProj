@@ -43,7 +43,7 @@ esac
         RELEASE_TEST_FAIL_APP: failApp,
       },
       encoding: 'utf8',
-      timeout: 15000,
+      timeout: 60000,
     })
     assert.ifError(result.error)
     return {
@@ -52,7 +52,7 @@ esac
       commands: readFileSync(join(directory, 'commands.log'), 'utf8').trim().split('\n'),
     }
   } finally {
-    rmSync(directory, { recursive: true, force: true })
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }
 

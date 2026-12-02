@@ -4,7 +4,7 @@ namespace HabitTracker.Worker.Models;
 
 public sealed class BootstrapState
 {
-    public const string InitialSchedulesId = "initial-schedules-v1";
+    public const string InitialSchedulesId = "initial-schedules-v2";
 
     [BsonId]
     public required string Id { get; init; }

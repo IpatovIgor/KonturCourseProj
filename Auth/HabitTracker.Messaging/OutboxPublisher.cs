@@ -86,6 +86,10 @@ public sealed class OutboxPublisher(MongoOutbox outbox, IBus bus, TimeProvider c
         nameof(HabitChangedV1) => PublishAsync<HabitChangedV1>(item, ct),
         nameof(SummarySettingsChangedV1) => PublishAsync<SummarySettingsChangedV1>(item, ct),
         nameof(NotificationReadyV1) => PublishAsync<NotificationReadyV1>(item, ct),
+        nameof(DailyListSettingsChangedV1) => PublishAsync<DailyListSettingsChangedV1>(item, ct),
+        nameof(TimeZoneChangedV1) => PublishAsync<TimeZoneChangedV1>(item, ct),
+        nameof(ReminderSnoozedV1) => PublishAsync<ReminderSnoozedV1>(item, ct),
+        nameof(NotificationReadyV2) => PublishAsync<NotificationReadyV2>(item, ct),
         _ => throw new InvalidOperationException($"Unrecognized outbox contract: {item.Contract}")
     };
 

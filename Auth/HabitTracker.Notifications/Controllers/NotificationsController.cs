@@ -10,7 +10,7 @@ namespace HabitTracker.Notifications.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/notifications")]
-public sealed class NotificationsController(NotificationRepository repository) : ControllerBase
+public sealed class NotificationsController(NotificationRepository repository, SnoozeService snooze, IConfiguration config) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<NotificationPage>> History(CancellationToken ct, [FromQuery] int limit = 20)
@@ -38,6 +38,23 @@ public sealed class NotificationsController(NotificationRepository repository) :
         return await repository.MarkReadAsync(SubjectUserIdProvider.GetUserId(User)!, uuid.ToString("D"), ct)
             ? NoContent()
             : ApiProblem(404, "Уведомление не найдено.", "not_found");
+    }
+
+    [HttpPost("{id}/snooze")]
+    public async Task<IActionResult> Snooze(string id, CancellationToken ct)
+    {
+        if (!config.GetValue("Features:HabitExtensionsEnabled", false))
+            return ApiProblem(404, "Функция пока недоступна.", "not_found");
+        if (!Guid.TryParseExact(id, "D", out var uuid) || uuid == Guid.Empty)
+            return Invalid("Некорректный идентификатор уведомления.");
+        var result = await snooze.RequestAsync(SubjectUserIdProvider.GetUserId(User)!, uuid.ToString("D"), ct);
+        return result.Status switch
+        {
+            202 => Accepted(new { result.DueAtUtc }),
+            404 => ApiProblem(404, "Уведомление не найдено.", "not_found"),
+            503 => ApiProblem(503, "Проверка часового пояса временно недоступна.", "calendar_unavailable"),
+            _ => ApiProblem(409, "Отложить можно только исходное напоминание за текущую дату.", "snooze_unavailable")
+        };
     }
 
     private ObjectResult Invalid(string message) => ApiProblem(400, message, "validation_error");

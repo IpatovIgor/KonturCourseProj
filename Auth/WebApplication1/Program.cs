@@ -48,6 +48,7 @@ builder.Services.AddSingleton<RequestEventContext>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<WorkerScheduleRepository>();
 builder.Services.AddScoped<WorkerSchedules>();
+builder.Services.AddScoped<DevelopmentFeatures>();
 builder.Services.AddScoped<WorkerKeyFilter>();
 
 var rabbit = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqSettings>();
@@ -145,10 +146,10 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo 
-    { 
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
         Title = "Habit Tracker API",
-        Version = "v1" 
+        Version = "v1"
     });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -169,7 +170,7 @@ if (app.Environment.IsDevelopment())
     {
         c.SerializeAsV2 = true;
     });
-    
+
     app.UseSwaggerUI(c =>
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "Habit Tracker API v1");

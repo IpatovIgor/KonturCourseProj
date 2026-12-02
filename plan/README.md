@@ -14,6 +14,7 @@
 | Логи, метрики, трассировка | `06-observability.md` |
 | CI/CD и общая приёмка | `07-ci-cd-and-acceptance.md` |
 | Временные отключения и уборка после спринта 3 | [08-sprint4-cleanup.md](08-sprint4-cleanup.md) |
+| Новые списки, статистика, часовой пояс, пауза и повтор | [09-habit-development.md](09-habit-development.md) |
 
 Готовый запрос для передачи вместе с двумя файлами:
 

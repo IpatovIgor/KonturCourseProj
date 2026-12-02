@@ -27,19 +27,21 @@ public sealed class WorkerInfrastructureFixture : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var mongoStartup = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         _mongo = new MongoDbBuilder()
             .WithImage("mongo:7")
             .WithReplicaSet()
             .Build();
-        await _mongo.StartAsync(startup.Token);
+        await _mongo.StartAsync(mongoStartup.Token);
 
+        using var rabbitStartup = new CancellationTokenSource(TimeSpan.FromSeconds(180));
         _rabbit = new RabbitMqBuilder()
             .WithImage("rabbitmq:4.1-management")
+            .WithEnvironment("RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS", "+S 2:2 +A 4")
             .WithUsername("worker-test")
             .WithPassword("worker-test-only")
             .Build();
-        await _rabbit.StartAsync(startup.Token);
+        await _rabbit.StartAsync(rabbitStartup.Token);
 
         // MongoDB.Driver 3.x требует directConnection для single-node replica set в контейнере:
         // без этого драйвер уходит в discovery и не может подключиться к реплике извне.
@@ -62,9 +64,13 @@ public sealed class WorkerInfrastructureFixture : IAsyncLifetime
         services.AddSingleton<ScheduleCalculator>();
         services.AddSingleton<ScheduleProjector>();
         services.AddSingleton<ScheduleInbox>();
+        services.AddSingleton<ExtendedSchedules>();
         services.AddSingleton<MongoIndexInitializer>();
         services.AddMassTransit(x =>
         {
+            x.AddConsumer<DailyListSettingsChangedConsumer>();
+            x.AddConsumer<TimeZoneChangedConsumer>();
+            x.AddConsumer<ReminderSnoozedConsumer>();
             x.AddConsumer<HabitChangedConsumer>();
             x.AddConsumer<SummarySettingsChangedConsumer>();
             x.UsingRabbitMq((ctx, cfg) =>

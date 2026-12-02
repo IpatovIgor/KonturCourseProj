@@ -9,20 +9,60 @@ using MongoDB.Bson;
 namespace HabitTracker.Notifications.Consumers;
 
 public sealed class NotificationReadyConsumer(NotificationRepository repository, INotificationDelivery delivery)
-    : IConsumer<NotificationReadyV1>
+    : IConsumer<NotificationReadyV1>, IConsumer<NotificationReadyV2>
 {
     public async Task Consume(ConsumeContext<NotificationReadyV1> context)
     {
-        var notification = Validate(context.Message);
-        var saved = await repository.StoreAsync(notification, context.CancellationToken);
+        await SaveAndDeliverAsync(Validate(context.Message), context.CancellationToken);
+    }
+
+    public Task Consume(ConsumeContext<NotificationReadyV2> context) =>
+        SaveAndDeliverAsync(Validate(context.Message), context.CancellationToken);
+
+    private async Task SaveAndDeliverAsync(Notification notification, CancellationToken ct)
+    {
+        var saved = await repository.StoreAsync(notification, ct);
         try
         {
-            await delivery.SendAsync(saved, context.CancellationToken);
+            await delivery.SendAsync(saved, ct);
         }
-        catch (Exception error) when (!context.CancellationToken.IsCancellationRequested)
+        catch (Exception error) when (!ct.IsCancellationRequested)
         {
             throw new NotificationDeliveryException(error);
         }
+    }
+
+    internal static Notification Validate(NotificationReadyV2 message)
+    {
+        var list = message.Kind is "morningPlan" or "eveningPending";
+        var snooze = message.Kind == "habitReminderSnooze";
+        if (!list && !snooze)
+            throw new NotificationContractException("Unknown v2 notification kind.");
+        // Reuse envelope validation from the established v1 contract.
+        Validate(new NotificationReadyV1(message.EventId, message.OccurredAtUtc, message.CorrelationId,
+            message.NotificationId, message.UserId, "dailySummary", message.LocalDate, message.CreatedAtUtc,
+            Planned: 0, Completed: 0, Pending: 0));
+        if (list && (message.Items is not { Length: > 0 } || message.Items.Any(item => item is null ||
+            !ObjectId.TryParse(item.HabitId, out _) || string.IsNullOrWhiteSpace(item.HabitName)) ||
+            message.Items.Select(item => item.HabitId.ToLowerInvariant()).Distinct().Count() != message.Items.Length))
+            throw new NotificationContractException("Invalid daily list payload.");
+        if (snooze && (!ObjectId.TryParse(message.HabitId, out _) || string.IsNullOrWhiteSpace(message.HabitName) ||
+            message.OriginalNotificationId is null || message.OriginalNotificationId == Guid.Empty ||
+            message.OriginalNotificationId == message.NotificationId))
+            throw new NotificationContractException("Invalid snoozed reminder payload.");
+        return new Notification
+        {
+            Id = message.NotificationId.ToString("D"),
+            UserId = ObjectId.Parse(message.UserId).ToString(),
+            Kind = message.Kind,
+            LocalDate = message.LocalDate,
+            CreatedAtUtc = message.CreatedAtUtc,
+            HabitId = snooze ? ObjectId.Parse(message.HabitId!).ToString() : null,
+            HabitName = snooze ? message.HabitName : null,
+            Items = list ? message.Items!.Select(item => new NotificationHabitItem(
+                ObjectId.Parse(item.HabitId).ToString(), item.HabitName)).ToArray() : null,
+            OriginalNotificationId = snooze ? message.OriginalNotificationId!.Value.ToString("D") : null
+        };
     }
 
     internal static Notification Validate(NotificationReadyV1 message)

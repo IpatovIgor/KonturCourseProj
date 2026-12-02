@@ -12,13 +12,18 @@ public sealed class ScheduleInbox(
     public Task ApplyAsync(HabitChangedV1 message, EventContext context, CancellationToken ct)
     {
         ValidateEnvelope(message);
-        if (message.Change is not ("created" or "edited" or "archived" or "reminderChanged" or "completionChanged"))
+        if (message.Change is not ("created" or "edited" or "archived" or "reminderChanged" or "completionChanged" or "pauseChanged"))
             throw new InvalidScheduleException("Unknown habit change.");
         var snapshot = new HabitScheduleSnapshot(message.UserId, message.HabitId, message.Revision, message.Status,
             message.StartDate, message.ScheduleVersions?.Select(v => v is null ? null! :
                 new ScheduleVersionSnapshot(v.EffectiveFrom, v.DaysOfWeek)).ToArray()!, message.TimeZoneId,
             message.ReminderEnabled, message.ReminderLocalTime)
-        { ReminderFirstEligibleDate = message.ReminderFirstEligibleDate };
+        {
+            ReminderFirstEligibleDate = message.ReminderFirstEligibleDate,
+            ReminderSettingsChangedAtUtc = message.ReminderSettingsChangedAtUtc,
+            CalendarRevision = message.CalendarRevision,
+            Pauses = message.Pauses ?? []
+        };
         ScheduleValidation.Check(snapshot);
         return ConsumeAsync(message, (session, now) => projector.ApplyHabitAsync(session,
             database.GetCollection<HabitSchedule>("habitSchedules"), snapshot, message.EventId,
@@ -29,7 +34,8 @@ public sealed class ScheduleInbox(
     {
         ValidateEnvelope(message);
         var snapshot = new SummaryScheduleSnapshot(message.UserId, message.Revision, message.Enabled, message.LocalTime,
-            message.TimeZoneId);
+            message.TimeZoneId)
+        { CalendarRevision = message.CalendarRevision };
         ScheduleValidation.Check(snapshot);
         return ConsumeAsync(message, (session, now) => projector.ApplySummaryAsync(session,
             database.GetCollection<SummarySchedule>("summarySchedules"), snapshot, message.EventId,
@@ -46,7 +52,9 @@ public sealed class ScheduleInbox(
             var now = clock.GetUtcNow();
             await inbox.InsertOneAsync(session, new InboxEvent
             {
-                Id = message.EventId, EventType = typeof(T).Name, ProcessedAtUtc = now.UtcDateTime
+                Id = message.EventId,
+                EventType = typeof(T).Name,
+                ProcessedAtUtc = now.UtcDateTime
             }, cancellationToken: ct);
             await apply(session, now);
             return true;

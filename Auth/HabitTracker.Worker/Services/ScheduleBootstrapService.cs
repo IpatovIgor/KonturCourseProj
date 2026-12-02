@@ -17,7 +17,7 @@ public sealed class ScheduleBootstrapService(
     BootstrapReadiness readiness,
     IOptions<WorkerOptions> options,
     TimeProvider clock,
-    ILogger<ScheduleBootstrapService> logger) : BackgroundService
+    ILogger<ScheduleBootstrapService> logger, ExtendedSchedules? extended = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -65,6 +65,22 @@ public sealed class ScheduleBootstrapService(
     private async Task RunOnceAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
+        if (extended is not null)
+        {
+            string? cursor = null;
+            do
+            {
+                var page = await api.CalendarPageAsync(cursor, options.Value.BatchSize, ct);
+                foreach (var item in page.Items) await extended.ApplyCalendarAsync(item, ct);
+                cursor = page.NextCursor;
+            } while (cursor is not null);
+            do
+            {
+                var page = await api.DailyListPageAsync(cursor, options.Value.BatchSize, ct);
+                foreach (var item in page.Items) await extended.ApplyDailyAsync(item, ct);
+                cursor = page.NextCursor;
+            } while (cursor is not null);
+        }
         await LoadHabitsAsync(now, ct);
         await LoadSummariesAsync(now, ct);
     }
