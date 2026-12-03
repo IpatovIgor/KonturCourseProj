@@ -4,6 +4,8 @@
 !HabitTracker.Contracts/**
 !HabitTracker.Messaging/
 !HabitTracker.Messaging/**
+!HabitTracker.Observability/
+!HabitTracker.Observability/**
 !HabitTracker.Worker/
 !HabitTracker.Worker/**
 **/bin/

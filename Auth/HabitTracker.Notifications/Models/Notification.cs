@@ -2,6 +2,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace HabitTracker.Notifications.Models;
 
+[BsonIgnoreExtraElements]
 public sealed class Notification
 {
     [BsonId]
@@ -36,4 +37,12 @@ public sealed class Notification
 
     [BsonElement("pending"), BsonIgnoreIfNull]
     public int? Pending { get; init; }
+    [BsonElement("items"), BsonIgnoreIfNull]
+    public NotificationHabitItem[]? Items { get; init; }
+    [BsonElement("originalNotificationId"), BsonIgnoreIfNull]
+    public string? OriginalNotificationId { get; init; }
+    [BsonElement("snoozeDueAtUtc"), BsonIgnoreIfNull]
+    public DateTime? SnoozeDueAtUtc { get; init; }
 }
+
+public sealed record NotificationHabitItem(string HabitId, string HabitName);

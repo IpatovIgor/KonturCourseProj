@@ -2,7 +2,6 @@ name: WebAPI tests
 
 on:
   pull_request:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -58,6 +57,8 @@ jobs:
               --settings Auth/coverage.runsettings --collect 'XPlat Code Coverage' \
               --logger 'trx;LogFileName=tests.trx' --results-directory "ci-results/unit/$project"
           done
+      - name: Run observability tests
+        run: dotnet test Auth/HabitTracker.Observability.Tests -c Release --no-build --logger 'trx;LogFileName=tests.trx' --results-directory ci-results/unit/HabitTracker.Observability.Tests
       - name: Start MongoDB and RabbitMQ
         run: docker compose -f compose.webapi-tests.yaml up -d --wait --wait-timeout 240
       - name: Check RabbitMQ bootstrap
@@ -70,19 +71,15 @@ jobs:
               --logger 'trx;LogFileName=tests.trx' --results-directory "ci-results/integration/$project"
           done
       - name: Verify integration scenarios and unit coverage
-        env:
-          ENFORCE_COVERAGE: ${{ vars.KONTUR_ENFORCE_COVERAGE }}
         shell: bash
         run: |
-          args=(ci-results)
-          if [[ "$ENFORCE_COVERAGE" == true ]]; then
-            args+=(--enforce-coverage)
-          fi
-          python3 scripts/check-ci-results.py "${args[@]}"
+          python3 scripts/check-ci-results.py ci-results --enforce-coverage
       - name: Build RabbitMQ replay tool
         run: dotnet build scripts/replay-message -c Release
       - name: Check RabbitMQ replay routing
         run: node scripts/replay-message/replay.test.mjs
+      - name: Check application rollout order
+        run: node --test deploy/k8s/apply-release.test.mjs
       - name: Check React client
         working-directory: habit-frontend
         run: |

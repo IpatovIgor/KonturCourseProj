@@ -116,6 +116,15 @@ export default function useNotifications(api, token, onUnauthorized) {
       requestCount()
     }
 
+    async function snooze(id) {
+      const result = await api.snooze(id, signal)
+      if (signal.aborted) return
+      const item = items.get(id)
+      if (item) merge({ ...item, snoozeDueAtUtc: result.dueAtUtc })
+      publishItems()
+      return result
+    }
+
     function endSession() {
       if (!signal.aborted) onUnauthorized()
     }
@@ -145,7 +154,7 @@ export default function useNotifications(api, token, onUnauthorized) {
       }
     }
 
-    commands.current = { retry: synchronize, markRead }
+    commands.current = { retry: synchronize, markRead, snooze }
     update({})
     checkExpiration()
     // Wait for any previous connection to stop before starting this session.
@@ -179,5 +188,6 @@ export default function useNotifications(api, token, onUnauthorized) {
     ...current,
     retry: () => commands.current?.retry(),
     markRead: (id) => commands.current?.markRead(id),
+    snooze: (id) => commands.current?.snooze(id),
   }
 }

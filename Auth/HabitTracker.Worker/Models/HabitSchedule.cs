@@ -3,6 +3,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace HabitTracker.Worker.Models;
 
+[BsonIgnoreExtraElements]
 public sealed class HabitSchedule
 {
     [BsonId]
@@ -10,6 +11,13 @@ public sealed class HabitSchedule
 
     [BsonElement("userId")]
     public required string UserId { get; init; }
+
+    [BsonElement("calendarRevision"), BsonIgnoreIfDefault]
+    public long CalendarRevision { get; init; }
+    [BsonElement("pauses")]
+    public HabitTracker.Contracts.PauseIntervalV1[] Pauses { get; init; } = [];
+
+    public bool ShouldSerializePauses() => Pauses.Length != 0;
 
     [BsonElement("revision")]
     public long Revision { get; init; }
@@ -34,6 +42,12 @@ public sealed class HabitSchedule
 
     [BsonElement("reminderFirstEligibleDate"), BsonIgnoreIfNull]
     public string? ReminderFirstEligibleDate { get; init; }
+
+    [BsonElement("reminderSettingsChangedAtUtc"), BsonIgnoreIfNull]
+    public DateTime? ReminderSettingsChangedAtUtc { get; init; }
+
+    [BsonElement("reminderCalendarVersion"), BsonIgnoreIfDefault]
+    public int ReminderCalendarVersion { get; init; }
 
     [BsonElement("nextDueAtUtc")]
     public DateTime? NextDueAtUtc { get; init; }

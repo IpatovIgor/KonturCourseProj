@@ -22,6 +22,8 @@ spec:
       port: 5672
     - name: management
       port: 15672
+    - name: prometheus
+      port: 15692
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -64,6 +66,8 @@ spec:
               containerPort: 5672
             - name: management
               containerPort: 15672
+            - name: prometheus
+              containerPort: 15692
           resources:
             requests:
               cpu: 100m
@@ -88,7 +92,18 @@ spec:
             - name: topology
               mountPath: /etc/rabbitmq/habit-tracker
               readOnly: true
+            - name: monitoring
+              mountPath: /etc/rabbitmq/enabled_plugins
+              subPath: enabled_plugins
+              readOnly: true
+            - name: monitoring
+              mountPath: /etc/rabbitmq/rabbitmq.conf
+              subPath: rabbitmq.conf
+              readOnly: true
       volumes:
+        - name: monitoring
+          configMap:
+            name: rabbitmq-monitoring
         - name: topology
           configMap:
             name: rabbitmq-topology
@@ -108,3 +123,14 @@ spec:
         resources:
           requests:
             storage: 2Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rabbitmq-monitoring
+data:
+  enabled_plugins: |
+    [rabbitmq_management,rabbitmq_prometheus].
+  rabbitmq.conf: |
+    prometheus.tcp.port = 15692
+    prometheus.return_per_object_metrics = false

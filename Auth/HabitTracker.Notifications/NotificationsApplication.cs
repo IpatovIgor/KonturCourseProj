@@ -1,3 +1,4 @@
+using HabitTracker.Observability;
 using System.Text;
 using HabitTracker.Messaging;
 using HabitTracker.Notifications.Consumers;
@@ -20,6 +21,7 @@ public static class NotificationsApplication
 {
     public static WebApplication Build(WebApplicationBuilder builder)
     {
+        builder.AddObservability("notifications");
         var config = builder.Configuration;
         var services = builder.Services;
         // Request-start logs run before middleware and can include the SignalR query token.
@@ -75,9 +77,14 @@ public static class NotificationsApplication
 
         var connectionString = Required(config, "MongoDbSettings:ConnectionString");
         var databaseName = Required(config, "MongoDbSettings:DatabaseName");
-        services.AddSingleton<IMongoClient>(_ => new MongoClient(connectionString));
+        services.AddSingleton<IMongoClient>(_ => new MongoClient(MongoClientSettings.FromConnectionString(connectionString).WithTelemetry()));
         services.AddSingleton(sp => sp.GetRequiredService<IMongoClient>().GetDatabase(databaseName));
         services.AddSingleton<NotificationRepository>();
+        services.AddSingleton<MongoOutbox>();
+        services.AddSingleton<SnoozeService>();
+        services.AddHttpClient<AccountCalendarClient>(http => http.Timeout = TimeSpan.FromSeconds(10));
+        services.TryAddSingleton<IAccountCalendar>(sp => sp.GetRequiredService<AccountCalendarClient>());
+        services.AddHostedService<OutboxPublisher>();
         services.AddSingleton<MongoIndexInitializer>();
         services.AddHostedService(sp => sp.GetRequiredService<MongoIndexInitializer>());
         services.AddHealthChecks().AddCheck<NotificationsReadinessCheck>("notifications-storage",
@@ -90,12 +97,14 @@ public static class NotificationsApplication
             Username = Required(config, "RabbitMq:Username"),
             Password = Required(config, "RabbitMq:Password")
         };
+        services.AddScoped(typeof(CorrelationConsumeFilter<>));
         services.AddMassTransit(registration =>
         {
             registration.AddConsumer<NotificationReadyConsumer>();
             registration.UsingRabbitMq((context, bus) =>
             {
                 rabbit.Configure(bus);
+                bus.UseConsumeFilter(typeof(CorrelationConsumeFilter<>), context);
                 bus.ReceiveEndpoint("notifications-ready-v1", endpoint =>
                 {
                     endpoint.UseMessageRetry(retry =>
@@ -126,6 +135,7 @@ public static class NotificationsApplication
             });
 
         var app = builder.Build();
+        app.UseObservability();
         app.UseExceptionHandler();
         app.UseAuthentication();
         app.UseAuthorization();

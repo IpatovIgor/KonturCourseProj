@@ -3,6 +3,7 @@ WORKDIR /src/Auth
 COPY Auth/Directory.Build.props Auth/global.json ./
 COPY Auth/HabitTracker.Contracts/ HabitTracker.Contracts/
 COPY Auth/HabitTracker.Messaging/ HabitTracker.Messaging/
+COPY Auth/HabitTracker.Observability/ HabitTracker.Observability/
 COPY Auth/HabitTracker.Notifications/ HabitTracker.Notifications/
 RUN dotnet publish HabitTracker.Notifications/HabitTracker.Notifications.csproj -c Release -o /app /p:UseAppHost=false
 

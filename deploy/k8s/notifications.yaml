@@ -37,6 +37,13 @@ spec:
             - configMapRef:
                 name: backend-config
           env:
+            - name: WorkerApi__BaseUrl
+              value: "http://webapi"
+            - name: WorkerApi__SharedKey
+              valueFrom:
+                secretKeyRef:
+                  name: worker-api
+                  key: key
             - name: MongoDbSettings__DatabaseName
               value: "habit_tracker_notifications"
             - name: MongoDbSettings__ConnectionString

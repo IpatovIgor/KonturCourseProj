@@ -16,6 +16,9 @@ public static class JobKind
 {
     public const string HabitReminder = "habitReminder";
     public const string DailySummary = "dailySummary";
+    public const string MorningPlan = "morningPlan";
+    public const string EveningPending = "eveningPending";
+    public const string HabitReminderSnooze = "habitReminderSnooze";
 }
 
 [BsonIgnoreExtraElements]
@@ -23,6 +26,10 @@ public sealed class Job
 {
     [BsonId, BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid Id { get; init; }
+
+    [BsonElement("originalNotificationId"), BsonIgnoreIfNull]
+    [BsonGuidRepresentation(GuidRepresentation.Standard)]
+    public Guid? OriginalNotificationId { get; init; }
 
     [BsonElement("kind")]
     public required string Kind { get; init; }
@@ -68,6 +75,9 @@ public sealed class Job
 
     [BsonElement("lastErrorCode")]
     public string? LastErrorCode { get; set; }
+
+    [BsonElement("lastEventId"), BsonGuidRepresentation(GuidRepresentation.Standard), BsonIgnoreIfNull]
+    public Guid? LastEventId { get; init; }
 
     [BsonElement("lastCorrelationId"), BsonGuidRepresentation(GuidRepresentation.Standard)]
     public Guid? LastCorrelationId { get; set; }

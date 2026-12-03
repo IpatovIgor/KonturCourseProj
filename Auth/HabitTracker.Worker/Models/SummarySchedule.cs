@@ -3,10 +3,14 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace HabitTracker.Worker.Models;
 
+[BsonIgnoreExtraElements]
 public sealed class SummarySchedule
 {
     [BsonId]
     public required string Id { get; init; }          // = UserId
+
+    [BsonElement("calendarRevision"), BsonIgnoreIfDefault]
+    public long CalendarRevision { get; init; }
 
     [BsonElement("revision")]
     public long Revision { get; init; }

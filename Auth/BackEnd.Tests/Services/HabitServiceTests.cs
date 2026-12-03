@@ -133,7 +133,7 @@ public class HabitServiceTests
     {
         var habit = MakeHabit();
         GivenHabit(habit);
-        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token)).ReturnsAsync(true);
+        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token, 0)).ReturnsAsync(true);
 
         var first = await _habitService.EditAsync(_owner, HabitId, new("Чтение утром", null, [2]), Token);
         var second = await _habitService.EditAsync(_owner, HabitId, new("Чтение вечером", "После ужина", [4]), Token);
@@ -156,7 +156,7 @@ public class HabitServiceTests
         var habit = MakeHabit();
         habit.ScheduleVersions.Add(new("2026-11-03", [2]));
         GivenHabit(habit);
-        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token)).ReturnsAsync(true);
+        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token, 0)).ReturnsAsync(true);
 
         var result = await _habitService.EditAsync(_owner, HabitId, new("Чтение", null, [5, 3, 1]), Token);
 
@@ -174,7 +174,7 @@ public class HabitServiceTests
         _habitRepositoryMock.SetupSequence(repo => repo.GetAsync(OwnerId, HabitId, Token))
             .ReturnsAsync(habit)
             .ReturnsAsync(archivedHabit);
-        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token)).ReturnsAsync(false);
+        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token, 0)).ReturnsAsync(false);
 
         Func<Task> action = () => _habitService.EditAsync(_owner, HabitId, new("Чтение", null, [1]), Token);
 
@@ -222,8 +222,8 @@ public class HabitServiceTests
         var habit = MakeHabit();
         _clock.Now = _clock.Now.AddDays(1);
         _habitRepositoryMock
-            .Setup(repo => repo.SetCompletionAsync(OwnerId, HabitId, date, true, It.IsAny<Func<Habit?, DateTime>>(), Token))
-            .Returns((ObjectId _, ObjectId _, string _, bool _, Func<Habit?, DateTime> validate, CancellationToken _) =>
+            .Setup(repo => repo.SetCompletionAsync(OwnerId, HabitId, date, true, It.IsAny<Func<Habit?, DateTime>>(), Token, 0))
+            .Returns((ObjectId _, ObjectId _, string _, bool _, Func<Habit?, DateTime> validate, CancellationToken _, long _) =>
             {
                 validate(habit);
                 return Task.CompletedTask;
@@ -304,7 +304,7 @@ public class HabitServiceTests
         var habit = MakeHabit();
         habit.ScheduleVersions.Add(new("2026-11-03", [2]));
         GivenHabit(habit);
-        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token)).ReturnsAsync(true);
+        _habitRepositoryMock.Setup(repo => repo.TrySaveAsync(habit, Token, 0)).ReturnsAsync(true);
         GivenMarks("2026-11-02", "2026-11-09", "2026-11-02");
 
         await _habitService.ArchiveAsync(_owner, HabitId, Token);

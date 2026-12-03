@@ -1,7 +1,10 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using HabitTracker.Notifications.Consumers;
 using HabitTracker.Notifications.Contracts;
 using HabitTracker.Notifications.Models;
 using HabitTracker.Notifications.Services;
+using MongoDB.Bson;
 using MongoDB.Driver;
 
 namespace HabitTracker.Notifications.Data;
@@ -13,16 +16,27 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
         Builders<Notification>.Sort.Descending(item => item.CreatedAtUtc).Descending(item => item.Id);
     private readonly IMongoCollection<Notification> _collection = database.GetCollection<Notification>("notifications");
 
-    public Task EnsureIndexesAsync(CancellationToken ct)
+    public async Task EnsureIndexesAsync(CancellationToken ct)
     {
         var keys = Builders<Notification>.IndexKeys;
-        return _collection.Indexes.CreateManyAsync(
+        await _collection.Indexes.CreateManyAsync(
         [
             new(keys.Ascending(item => item.UserId).Descending(item => item.CreatedAtUtc).Descending(item => item.Id),
                 new() { Name = "notifications_history" }),
             new(keys.Ascending(item => item.UserId).Ascending(item => item.ReadAtUtc),
                 new() { Name = "notifications_unread" })
         ], ct);
+
+        // Earlier upserts wrote explicit null extension fields even for v1 messages.
+        // Remove only those nulls so the strict v1 model can read them after rollback.
+        var legacy = Filters.In(item => item.Kind, ["dailySummary", "habitReminder"]);
+        foreach (var field in new[] { "items", "originalNotificationId" })
+        {
+            // $type queries also match array elements; preserve arrays, including [null].
+            var nullField = Filters.Type(field, BsonType.Null) & Filters.Not(Filters.Type(field, BsonType.Array));
+            await _collection.UpdateManyAsync(legacy & nullField,
+                Builders<Notification>.Update.Unset(field), cancellationToken: ct);
+        }
     }
 
     public async Task<Notification> StoreAsync(Notification notification, CancellationToken ct)
@@ -39,6 +53,11 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
             .SetOnInsert(item => item.Planned, notification.Planned)
             .SetOnInsert(item => item.Completed, notification.Completed)
             .SetOnInsert(item => item.Pending, notification.Pending);
+        // Update definitions do not honor BsonIgnoreIfNull on the model.
+        if (notification.Items is not null)
+            onInsert = onInsert.SetOnInsert(item => item.Items, notification.Items);
+        if (notification.OriginalNotificationId is not null)
+            onInsert = onInsert.SetOnInsert(item => item.OriginalNotificationId, notification.OriginalNotificationId);
         try
         {
             await _collection.UpdateOneAsync(id, onInsert, new UpdateOptions { IsUpsert = true }, ct);
@@ -57,6 +76,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
 
     public async Task<NotificationPage> HistoryAsync(string userId, int limit, NotificationCursor? cursor, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.history", ActivityKind.Client);
         var owner = Filters.Eq(item => item.UserId, userId);
         var filter = owner;
         if (cursor is { } after)
@@ -75,10 +95,17 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
 
     public async Task<bool> MarkReadAsync(string userId, string id, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.mark_read", ActivityKind.Client);
         var owned = Filters.Eq(item => item.UserId, userId) & Filters.Eq(item => item.Id, id);
         var update = Builders<Notification>.Update.Set(item => item.ReadAtUtc, clock.GetUtcNow().UtcDateTime);
         var result = await _collection.UpdateOneAsync(owned & Unread(), update, cancellationToken: ct);
         return result.MatchedCount > 0 || await _collection.Find(owned).AnyAsync(ct);
+    }
+
+    public async Task<Notification?> FindOwnedAsync(string owner, string id, CancellationToken ct)
+    {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.notifications.find", ActivityKind.Client);
+        return await _collection.Find(item => item.UserId == owner && item.Id == id).FirstOrDefaultAsync(ct);
     }
 
     private static FilterDefinition<Notification> Unread() => Filters.Eq(item => item.ReadAtUtc, null);

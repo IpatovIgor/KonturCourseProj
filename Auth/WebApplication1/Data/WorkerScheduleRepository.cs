@@ -26,10 +26,11 @@ public sealed class WorkerScheduleRepository(IMongoDatabase database, IOptions<M
 
             var owners = habits.Select(habit => habit.UserId.ToString()).Distinct();
             var zones = await _users.Find(session, Builders<User>.Filter.In(user => user.Id, owners))
-                .Project(user => new { user.Id, user.TimeZoneId }).ToListAsync(token);
-            var timeZones = zones.ToDictionary(user => user.Id!, user => user.TimeZoneId);
+                .Project(user => new { user.Id, user.TimeZoneId, user.CalendarRevision }).ToListAsync(token);
+            var timeZones = zones.ToDictionary(user => user.Id!);
             return habits.Select(habit => HabitScheduleSnapshot.From(habit,
-                timeZones.GetValueOrDefault(habit.UserId.ToString()) ?? User.DefaultTimeZoneId)).ToList();
+                timeZones.GetValueOrDefault(habit.UserId.ToString())?.TimeZoneId ?? User.DefaultTimeZoneId,
+                timeZones.GetValueOrDefault(habit.UserId.ToString())?.CalendarRevision ?? 0)).ToList();
         }, ct);
 
     public Task<(User? User, Habit? Habit, bool Completed)> ReadReminderAsync(

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using HabitTracker.Contracts;
@@ -7,6 +9,7 @@ using HabitTracker.Worker.Configuration;
 using HabitTracker.Worker.Contracts;
 using HabitTracker.Worker.Data;
 using HabitTracker.Worker.Models;
+using HabitTracker.Worker.Scheduling;
 using HabitTracker.Worker.Services;
 using MassTransit;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -22,18 +25,96 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
     private static readonly DateTimeOffset Evening = new(2026, 11, 19, 20, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task DisabledSummaryDoesNotExecuteAnExistingJob()
+    public async Task SuccessfulJobReportsCompletedWhenTracingDisabled()
     {
+        string? measuredResult = null;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == WorkerTelemetry.MeterName) meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
+        {
+            if (instrument.Name == "worker_job_duration")
+                measuredResult = tags.ToArray().Single(tag => tag.Key == "result").Value as string;
+        });
+        listener.Start();
         var clock = new TestClock(Evening);
+        await InsertPendingAsync(clock);
         using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
-        var executor = MakeExecutor(http, clock, dailySummaryEnabled: false);
-        var id = await InsertPendingAsync(clock);
-
+        var executor = MakeExecutor(http, clock);
         await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        Assert.Equal(JobStatus.Completed, measuredResult);
+    }
 
-        Assert.Equal(JobStatus.Skipped, (await GetAsync(id)).Status);
-        Assert.False(await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
-            .Find(FilterDefinition<OutboxEvent>.Empty).AnyAsync());
+    [Fact]
+    public async Task NotificationOutboxCapturesExecutionTraceInsteadOfOldScheduleTrace()
+    {
+        Activity? execution = null;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "HabitTracker",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity => { if (activity.OperationName == "worker.job") execution = activity; }
+        };
+        ActivitySource.AddActivityListener(listener);
+        var clock = new TestClock(Evening);
+        var id = await InsertPendingAsync(clock);
+        using var schedule = new Activity("original-schedule-event").Start();
+        schedule.TraceStateString = "test=1";
+        await Jobs.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update.Set(x => x.LastTraceParent, schedule.Id));
+        using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(EligibleSummary())));
+        var executor = MakeExecutor(http, clock);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        Assert.NotNull(execution);
+        Assert.Equal(schedule.TraceId, Assert.Single(execution.Links).Context.TraceId);
+        Assert.Equal("test=1", Assert.Single(execution.Links).Context.TraceState);
+        Assert.NotEqual(schedule.TraceId, execution.TraceId);
+        Assert.Same(schedule, Activity.Current);
+        var stored = await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .Find(FilterDefinition<OutboxEvent>.Empty).SingleAsync();
+        Assert.True(ActivityContext.TryParse(stored.Context.TraceParent, stored.Context.TraceState, out var saved));
+        Assert.Equal(execution.TraceId, saved.TraceId);
+    }
+
+    [Fact]
+    public async Task PendingCountIncludesFutureBackoffAndExcludesRunningJobs()
+    {
+        long expiredLeases = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, meterListener) =>
+        {
+            if (instrument.Meter.Name == WorkerTelemetry.MeterName) meterListener.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            if (instrument.Name == "worker_job_lease_expired")
+            {
+                Interlocked.Add(ref expiredLeases, value);
+                Assert.DoesNotContain(tags.ToArray(), tag => tag.Key.Contains("id", StringComparison.OrdinalIgnoreCase));
+            }
+        });
+        listener.Start();
+        var clock = new TestClock(Evening);
+        var id = await InsertPendingAsync(clock);
+        var collection = fixture.Database.GetCollection<Job>("jobs");
+        await collection.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update
+            .Set(x => x.DueAtUtc, Evening.AddHours(1).UtcDateTime)
+            .Set(x => x.HttpFailureCount, 2));
+        var repository = new JobExecutorRepository(fixture.Database);
+        Assert.Equal(1, await repository.CountPendingAsync(default));
+        Assert.Null(await repository.ClaimAsync("owner", Evening.UtcDateTime, TimeSpan.FromMinutes(2), default));
+        var claimed = await repository.ClaimAsync("owner", Evening.AddHours(1).UtcDateTime, TimeSpan.FromMinutes(2), default);
+        Assert.NotNull(claimed);
+        Assert.Equal(1, claimed.LeaseVersion);
+        Assert.Equal(1, claimed.Attempts);
+        Assert.Equal(0, await repository.CountPendingAsync(default));
+        Assert.Equal(0, expiredLeases);
+        var reclaimed = await repository.ClaimAsync("second-owner", Evening.AddHours(1).AddMinutes(3).UtcDateTime,
+            TimeSpan.FromMinutes(2), default);
+        Assert.NotNull(reclaimed);
+        Assert.Equal(2, reclaimed.LeaseVersion);
+        Assert.Equal(1, expiredLeases);
     }
 
     [Theory]
@@ -122,7 +203,8 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             {
                 Content = JsonContent.Create(new ReminderEligibility(false, "Reading", 7)
                 {
-                    Reason = "notDueYet", NextDueAtUtc = Evening.AddHours(1)
+                    Reason = "notDueYet",
+                    NextDueAtUtc = Evening.AddHours(1)
                 })
             });
         }));
@@ -216,7 +298,6 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             Assert.Equal(id, first.Event.NotificationId);
             Assert.Equal(first.Event.EventId, first.MessageId);
             Assert.Equal((0, 0, 0), (first.Event.Planned, first.Event.Completed, first.Event.Pending));
-            Assert.Equal("test=1", first.TraceState);
 
             // Simulate a publisher that exited after publish and before recording confirmation.
             var events = fixture.Database.GetCollection<OutboxEvent>("outboxEvents");
@@ -228,12 +309,184 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             var replay = await messages.Reader.ReadAsync(ct);
             Assert.Equal(first.Event.EventId, replay.Event.EventId);
             Assert.Equal(first.Event.NotificationId, replay.Event.NotificationId);
+            Assert.Equal(first.Event.CorrelationId, replay.Event.CorrelationId);
+            Assert.Equal(first.MessageId, replay.MessageId);
+            Assert.Equal(first.TraceState, replay.TraceState);
             await restarted.StopAsync(ct);
         }
         finally
         {
             await endpoint.StopAsync();
         }
+    }
+
+    [Fact]
+    public async Task SnoozeWaitsThirtyMinutesThenPublishesV2WithOriginalIdentity()
+    {
+        var clock = new TestClock(Evening);
+        var (originalId, repeat) = await InsertSnoozeAsync(clock);
+        using var http = new HttpClient(new TestHttpHandler((request, _) =>
+        {
+            Assert.Equal($"/internal/v1/users/{repeat.UserId}/habits/{repeat.HabitKey}/reminder", request.RequestUri!.AbsolutePath);
+            Assert.Equal("?date=2026-11-19&snooze=true", request.RequestUri.Query);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new ReminderEligibility(true, "Reading", 8) { TimeZoneId = "UTC" })
+            });
+        }));
+        var executor = MakeExecutor(http, clock);
+        var repository = new JobExecutorRepository(fixture.Database);
+        Assert.Null(await repository.ClaimAsync(executor.Owner, clock.Now.UtcDateTime, TimeSpan.FromMinutes(2), default));
+        clock.Now = Evening.AddMinutes(30).AddMilliseconds(-1);
+        Assert.Null(await repository.ClaimAsync(executor.Owner, clock.Now.UtcDateTime, TimeSpan.FromMinutes(2), default));
+        Assert.Equal(0, (await GetAsync(repeat.Id)).Attempts);
+
+        var messages = System.Threading.Channels.Channel.CreateUnbounded<(NotificationReadyV2 Event, Guid? MessageId)>();
+        var endpoint = fixture.Bus.ConnectReceiveEndpoint($"worker-tests-snooze-{Guid.NewGuid():N}", configurator =>
+            configurator.Handler<NotificationReadyV2>(context =>
+            {
+                messages.Writer.TryWrite((context.Message, context.MessageId));
+                return Task.CompletedTask;
+            }));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        try
+        {
+            await endpoint.Ready.WaitAsync(ct);
+            clock.Now = Evening.AddMinutes(30);
+            var claimed = await ClaimAsync(executor, clock);
+            Assert.Equal(repeat.Id, claimed.Id);
+            await executor.ExecuteOneAsync(claimed, ct);
+            Assert.Equal(JobStatus.Completed, (await GetAsync(repeat.Id)).Status);
+            Assert.Equal(1, await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+                .CountDocumentsAsync(FilterDefinition<OutboxEvent>.Empty, cancellationToken: ct));
+            using var publisher = new OutboxPublisher(new MongoOutbox(fixture.Database), fixture.Bus, clock,
+                NullLogger<OutboxPublisher>.Instance);
+            await publisher.StartAsync(ct);
+            try
+            {
+                var delivered = await messages.Reader.ReadAsync(ct);
+                Assert.Equal("habitReminderSnooze", delivered.Event.Kind);
+                Assert.Equal(originalId, delivered.Event.OriginalNotificationId);
+                Assert.Equal(repeat.Id, delivered.Event.NotificationId);
+                Assert.NotEqual(originalId, delivered.Event.NotificationId);
+                Assert.Equal(delivered.Event.EventId, delivered.MessageId);
+                Assert.Equal(repeat.UserId, delivered.Event.UserId);
+                Assert.Equal(repeat.HabitKey, delivered.Event.HabitId);
+                Assert.Equal("Reading", delivered.Event.HabitName);
+                Assert.Equal("2026-11-19", delivered.Event.LocalDate);
+                Assert.Equal(Evening.AddMinutes(30).UtcDateTime, delivered.Event.CreatedAtUtc);
+            }
+            finally
+            {
+                await publisher.StopAsync(CancellationToken.None);
+            }
+        }
+        finally
+        {
+            await endpoint.StopAsync();
+        }
+    }
+
+    [Theory]
+    [InlineData("UTC", "ineligible")]
+    [InlineData("Asia/Yekaterinburg", "stale_local_date")]
+    public async Task SnoozeRechecksAuthorityAndCreatesNoOutboxWhenIneligible(string authoritativeZone, string reason)
+    {
+        var clock = new TestClock(Evening);
+        var (_, repeat) = await InsertSnoozeAsync(clock);
+        // Completed, paused and archived habits share this ineligible API response.
+        // A changed zone also makes the original date yesterday at execution time.
+        using var http = new HttpClient(new TestHttpHandler((request, _) =>
+        {
+            Assert.Equal("?date=2026-11-19&snooze=true", request.RequestUri!.Query);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new ReminderEligibility(false, "Reading", 9) { TimeZoneId = authoritativeZone })
+            });
+        }));
+        clock.Now = Evening.AddMinutes(30);
+        var executor = MakeExecutor(http, clock);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        var stored = await GetAsync(repeat.Id);
+        Assert.Equal(JobStatus.Skipped, stored.Status);
+        Assert.Equal(reason, stored.LastErrorCode);
+        Assert.Null(stored.LeaseOwner);
+        Assert.Equal(0, stored.HttpFailureCount);
+        Assert.Equal(0, await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .CountDocumentsAsync(FilterDefinition<OutboxEvent>.Empty));
+    }
+
+    [Fact]
+    public async Task SnoozeCrossingStaleProjectedMidnightIsStillCheckedAgainstAuthoritativeZone()
+    {
+        var clock = new TestClock(Evening.AddHours(3).AddMinutes(45));
+        var (_, repeat) = await InsertSnoozeAsync(clock);
+        using var http = new HttpClient(new TestHttpHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = JsonContent.Create(new ReminderEligibility(true, "Reading", 10) { TimeZoneId = "America/New_York" })
+        })));
+        clock.Now = clock.Now.AddMinutes(30);
+        var executor = MakeExecutor(http, clock);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        Assert.Equal(JobStatus.Completed, (await GetAsync(repeat.Id)).Status);
+        Assert.Equal(1, await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .CountDocumentsAsync(FilterDefinition<OutboxEvent>.Empty));
+    }
+
+    [Fact]
+    public async Task SnoozeRetriesTransientFailureAcrossProjectedMidnightBeforeCheckingAuthoritativeDay()
+    {
+        var clock = new TestClock(Evening.AddHours(3).AddMinutes(45));
+        var (_, repeat) = await InsertSnoozeAsync(clock);
+        var unavailable = true;
+        using var http = new HttpClient(new TestHttpHandler((request, _) =>
+        {
+            Assert.Equal("?date=2026-11-19&snooze=true", request.RequestUri!.Query);
+            return Task.FromResult(unavailable
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new ReminderEligibility(true, "Reading", 10)
+                    {
+                        TimeZoneId = "America/New_York"
+                    })
+                });
+        }));
+        var executor = MakeExecutor(http, clock);
+        clock.Now = clock.Now.AddMinutes(30);
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        var retrying = await GetAsync(repeat.Id);
+        Assert.Equal(JobStatus.Pending, retrying.Status);
+        Assert.Equal(1, retrying.HttpFailureCount);
+        Assert.Equal("http_503", retrying.LastErrorCode);
+        Assert.Equal(new DateTimeOffset(2026, 11, 20, 0, 16, 0, TimeSpan.Zero).UtcDateTime, retrying.DueAtUtc);
+        Assert.Equal(0, await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .CountDocumentsAsync(FilterDefinition<OutboxEvent>.Empty));
+
+        unavailable = false;
+        clock.Now = retrying.DueAtUtc;
+        await executor.ExecuteOneAsync(await ClaimAsync(executor, clock), default);
+        var completed = await GetAsync(repeat.Id);
+        Assert.Equal(JobStatus.Completed, completed.Status);
+        Assert.Equal(2, completed.Attempts);
+        Assert.Equal(1, await fixture.Database.GetCollection<OutboxEvent>("outboxEvents")
+            .CountDocumentsAsync(FilterDefinition<OutboxEvent>.Empty));
+    }
+
+    private async Task<(Guid OriginalId, Job Repeat)> InsertSnoozeAsync(TestClock clock)
+    {
+        var id = await InsertPendingAsync(clock, JobKind.HabitReminder);
+        var user = MongoDB.Bson.ObjectId.GenerateNewId().ToString();
+        var habit = MongoDB.Bson.ObjectId.GenerateNewId().ToString();
+        await Jobs.UpdateOneAsync(x => x.Id == id, Builders<Job>.Update
+            .Set(x => x.UserId, user).Set(x => x.HabitKey, habit).Set(x => x.Status, JobStatus.Completed));
+        var schedules = new ExtendedSchedules(fixture.Database, new MongoTransactions(fixture.MongoClient),
+            new ScheduleCalculator(), clock);
+        await schedules.SnoozeAsync(new ReminderSnoozedV1(Guid.NewGuid(), clock.Now.UtcDateTime, Guid.NewGuid(),
+            id, user, habit, "2026-11-19", clock.Now.AddMinutes(30).UtcDateTime), default);
+        var repeats = await Jobs.Find(x => x.UserId == user && x.Kind == JobKind.HabitReminderSnooze).ToListAsync();
+        return (id, Assert.Single(repeats));
     }
 
     private IMongoCollection<Job> Jobs => fixture.Database.GetCollection<Job>("jobs");
@@ -245,9 +498,16 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
         var id = Guid.NewGuid();
         await Jobs.InsertOneAsync(new Job
         {
-            Id = id, Kind = kind, UserId = "u1", HabitKey = kind == JobKind.HabitReminder ? "h1" : "",
-            LocalDate = "2026-11-19", TimeZoneId = "UTC", DueAtUtc = clock.Now.UtcDateTime,
-            LastUpdatedAtUtc = clock.Now.UtcDateTime, HttpFailureCount = failures, LastTraceState = "test=1"
+            Id = id,
+            Kind = kind,
+            UserId = "u1",
+            HabitKey = kind == JobKind.HabitReminder ? "h1" : "",
+            LocalDate = "2026-11-19",
+            TimeZoneId = "UTC",
+            DueAtUtc = clock.Now.UtcDateTime,
+            LastUpdatedAtUtc = clock.Now.UtcDateTime,
+            HttpFailureCount = failures,
+            LastTraceState = "test=1"
         });
         return id;
     }
@@ -261,9 +521,9 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
 
     private Task<Job> GetAsync(Guid id) => Jobs.Find(x => x.Id == id).SingleAsync();
 
-    private JobExecutorService MakeExecutor(HttpClient http, TestClock clock, int renewalSeconds = 30, bool dailySummaryEnabled = true)
+    private JobExecutorService MakeExecutor(HttpClient http, TestClock clock, int renewalSeconds = 30)
     {
-        var options = Options.Create(new WorkerOptions { LeaseRenewalSeconds = renewalSeconds, DailySummaryEnabled = dailySummaryEnabled });
+        var options = Options.Create(new WorkerOptions { LeaseRenewalSeconds = renewalSeconds });
         return new JobExecutorService(new JobExecutorRepository(fixture.Database), new MongoOutbox(fixture.Database),
             new MongoTransactions(fixture.MongoClient), new WorkerApiClient(http, options),
             new ScheduleRepository(fixture.Database), new BootstrapReadiness(), options, clock,

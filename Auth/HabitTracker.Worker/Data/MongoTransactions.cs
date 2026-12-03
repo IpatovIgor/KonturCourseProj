@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using MongoDB.Driver;
 
 namespace HabitTracker.Worker.Data;
@@ -9,6 +11,7 @@ public sealed class MongoTransactions(IMongoClient client)
 
     public async Task<T> RunAsync<T>(Func<IClientSessionHandle, Task<T>> action, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.transaction", ActivityKind.Client);
         using var session = await client.StartSessionAsync(cancellationToken: ct);
         for (var attempt = 0; ; attempt++)
         {
@@ -20,6 +23,11 @@ public sealed class MongoTransactions(IMongoClient client)
             {
                 // A duplicate aborts the transaction. The next snapshot can read the winner.
                 ct.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                activity?.SetStatus(ActivityStatusCode.Error);
+                throw;
             }
         }
     }

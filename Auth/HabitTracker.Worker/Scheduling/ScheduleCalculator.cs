@@ -29,7 +29,8 @@ public sealed class ScheduleCalculator
                 DateTimeStyles.None, out var startDate) && start < startDate)
             start = startDate;
 
-        if (snapshot.ReminderFirstEligibleDate is { } firstEligibleDate)
+        if (ReminderCalendar.FirstEligibleDate(snapshot.ReminderSettingsChangedAtUtc, snapshot.ReminderLocalTime,
+                snapshot.TimeZoneId, snapshot.ReminderFirstEligibleDate, snapshot.CalendarRevision) is { } firstEligibleDate)
         {
             var firstDate = DateOnly.ParseExact(firstEligibleDate, "yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (start < firstDate)
@@ -45,10 +46,17 @@ public sealed class ScheduleCalculator
             var last = i + 1 < versions.Length
                 ? DateOnly.ParseExact(versions[i + 1].EffectiveFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture).DayNumber - 1
                 : DateOnly.MaxValue.DayNumber;
-            for (var n = first.DayNumber; n <= Math.Min(last, first.DayNumber + 6); n++)
+            for (var n = first.DayNumber; n <= last; n++)
             {
                 var date = DateOnly.FromDayNumber(n);
                 var day = ((int)date.DayOfWeek + 6) % 7 + 1;
+                var paused = snapshot.Pauses.FirstOrDefault(p => string.CompareOrdinal(date.ToString("yyyy-MM-dd"), p.From) >= 0
+                    && string.CompareOrdinal(date.ToString("yyyy-MM-dd"), p.To) <= 0);
+                if (paused is not null)
+                {
+                    n = DateOnly.ParseExact(paused.To, "yyyy-MM-dd", CultureInfo.InvariantCulture).DayNumber;
+                    continue;
+                }
                 if (version.DaysOfWeek.Contains(day))
                     return new DueSlot(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                         NotificationCalendar.DueAtUtc(date, time, snapshot.TimeZoneId).UtcDateTime);

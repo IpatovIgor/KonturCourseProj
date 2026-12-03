@@ -86,7 +86,7 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
             if (next is not null)
                 habit.ScheduleVersions.Add(next);
 
-            if (await repository.TrySaveAsync(habit, ct))
+            if (await repository.TrySaveAsync(habit, ct, owner.CalendarRevision))
                 return ToResponse(habit, todayText);
         }
     }
@@ -104,7 +104,7 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
     public async Task<NotificationSettings> SaveReminderAsync(User owner, ObjectId id,
         NotificationSettingsRequest request, CancellationToken ct)
     {
-        var habit = await repository.SaveReminderAsync(OwnerId(owner), id, request.Validate(), ct)
+        var habit = await repository.SaveReminderAsync(OwnerId(owner), id, request.Validate(), ct, owner.CalendarRevision)
             ?? throw HabitApiException.NotFound();
         return new(habit.ReminderEnabled, habit.ReminderLocalTime);
     }
@@ -126,7 +126,7 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
             habit.ArchivedDate = date;
             habit.UpdatedAt = timestamp;
             habit.ScheduleVersions.RemoveAll(version => Compare(version.EffectiveFrom, date) > 0);
-            if (await repository.TrySaveAsync(habit, ct))
+            if (await repository.TrySaveAsync(habit, ct, owner.CalendarRevision))
                 return;
         }
     }
@@ -158,7 +158,7 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
             if (date > LocalDate(owner, now) || !IsScheduled(habit, date, value))
                 throw new HabitApiException(400, "invalid_completion_date", "На эту дату нельзя изменить отметку");
             return ToStoredTimestamp(now);
-        }, ct);
+        }, ct, owner.CalendarRevision);
     }
 
     public async Task<HabitHistoryResponse> HistoryAsync(
@@ -227,7 +227,7 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
         {
             var date = DateOnly.FromDayNumber(day);
             var text = Format(date);
-            var status = !IsScheduled(habit, date, text) ? "notScheduled"
+            var status = IsPaused(habit, text) ? "paused" : !IsScheduled(habit, date, text) ? "notScheduled"
                 : marks.Contains(text) ? "completed"
                 : date == today ? "pending" : "missed";
             yield return (date, new HabitDay(text, status));
@@ -275,7 +275,10 @@ public sealed class HabitService(IHabitRepository repository, IUserRepository us
     }
 
     internal static bool IsScheduled(Habit habit, DateOnly date, string text) =>
-        Compare(text, habit.StartDate) >= 0 && ScheduleOn(habit, text).DaysOfWeek.Contains(((int)date.DayOfWeek + 6) % 7 + 1);
+        !IsPaused(habit, text) && Compare(text, habit.StartDate) >= 0 && ScheduleOn(habit, text).DaysOfWeek.Contains(((int)date.DayOfWeek + 6) % 7 + 1);
+
+    internal static bool IsPaused(Habit habit, string date) =>
+        habit.Pauses.Any(p => Compare(p.From, date) <= 0 && Compare(date, p.To) <= 0);
 
     private static HabitSchedule ScheduleOn(Habit habit, string date) =>
         habit.ScheduleVersions.FindLast(version => Compare(version.EffectiveFrom, date) <= 0) ?? habit.ScheduleVersions[0];

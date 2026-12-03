@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/alerts.yml
+scrape_configs:
+  - job_name: backend
+    # The .NET exporter removes the gauge's _total suffix in OpenMetrics output.
+    scrape_protocols: [PrometheusText0.0.4]
+    static_configs:
+      - targets: ['webapi:80']
+        labels: {service: webapi}
+      - targets: ['worker:80']
+        labels: {service: worker}
+      - targets: ['notifications:80']
+        labels: {service: notifications}
+  - job_name: rabbitmq
+    static_configs:
+      - targets: ['rabbitmq:15692']
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/detailed
+    params:
+      vhost: [habit-tracker]
+      family: [queue_coarse_metrics]
+    static_configs:
+      - targets: ['rabbitmq:15692']
+    metric_relabel_configs:
+      - source_labels: [queue]
+        regex: '(worker-habit-events-v1|notifications-ready-v1)(_(error|skipped))?'
+        action: keep

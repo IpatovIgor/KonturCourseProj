@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json.Serialization;
 using BackEnd.Data;
 using HabitTracker.Contracts;
-using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 
 namespace BackEnd.Services;
@@ -11,6 +10,8 @@ public sealed record SchedulePage<T>(IReadOnlyList<T> Items, string? NextCursor)
 
 public sealed record ReminderEligibility(bool Eligible, string HabitName, long Revision)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TimeZoneId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -22,13 +23,14 @@ public sealed record ReminderEligibility(bool Eligible, string HabitName, long R
 public sealed record SummaryEligibility(bool Eligible, int Planned, int Completed, int Pending, long Revision)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TimeZoneId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Reason { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? NextDueAtUtc { get; init; }
 }
 
-public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimeProvider clock,
-    IOptions<NotificationFeatures> features)
+public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimeProvider clock)
 {
     public async Task<SchedulePage<HabitScheduleSnapshot>> HabitPageAsync(string? after, int limit, CancellationToken ct)
     {
@@ -44,7 +46,7 @@ public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimePro
         return Page(results.Select(SummaryScheduleSnapshot.From).ToList(), limit, item => item.UserId);
     }
 
-    public async Task<ReminderEligibility> ReminderAsync(ObjectId userId, ObjectId habitId, string text, CancellationToken ct)
+    public async Task<ReminderEligibility> ReminderAsync(ObjectId userId, ObjectId habitId, string text, CancellationToken ct, bool snooze = false)
     {
         var date = HabitService.ParseDate(text);
         var (user, habit, completed) = await repository.ReadReminderAsync(userId, habitId, text, ct);
@@ -54,19 +56,23 @@ public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimePro
             throw HabitApiException.NotFound();
 
         var now = clock.GetUtcNow();
-        var result = new ReminderEligibility(false, habit.Name, habit.Revision);
+        var result = new ReminderEligibility(false, habit.Name, habit.Revision) { TimeZoneId = user.TimeZoneId };
+        var firstEligible = ReminderCalendar.FirstEligibleDate(habit.ReminderSettingsChangedAtUtc,
+            habit.ReminderLocalTime, user.TimeZoneId, habit.ReminderFirstEligibleDate, user.CalendarRevision);
         if (!habit.ReminderEnabled || habit.Status != "active"
-            || string.CompareOrdinal(text, habit.ReminderFirstEligibleDate) < 0
+            || !snooze && string.CompareOrdinal(text, firstEligible) < 0
             || date != NotificationCalendar.LocalDate(now, user.TimeZoneId) || !HabitService.IsScheduled(habit, date, text))
             return result;
 
+        if (snooze) return result with { Eligible = !completed };
         var due = DueAtUtc(date, habit.ReminderLocalTime, user.TimeZoneId);
+        if (user.CalendarChangedAtUtc is { } changed && due.UtcDateTime <= changed) return result;
         return now < due
             ? result with { Reason = "notDueYet", NextDueAtUtc = due }
             : result with { Eligible = !completed, ScheduledDueAtUtc = completed ? due : null };
     }
 
-    public async Task<SummaryEligibility> SummaryAsync(ObjectId userId, string text, CancellationToken ct)
+    public async Task<SummaryEligibility> SummaryAsync(ObjectId userId, string text, CancellationToken ct, bool snooze = false)
     {
         var date = HabitService.ParseDate(text);
         var (user, habits, marks) = await repository.ReadSummaryAsync(userId, text, ct);
@@ -75,12 +81,13 @@ public sealed class WorkerSchedules(WorkerScheduleRepository repository, TimePro
 
         var planned = habits.Where(habit => HabitService.IsScheduled(habit, date, text)).ToArray();
         var completed = planned.Count(habit => marks.Contains(habit.Id));
-        var result = new SummaryEligibility(false, planned.Length, completed, planned.Length - completed, user.SummaryRevision);
+        var result = new SummaryEligibility(false, planned.Length, completed, planned.Length - completed, user.SummaryRevision) { TimeZoneId = user.TimeZoneId };
         var now = clock.GetUtcNow();
-        if (!features.Value.DailySummaryEnabled || !user.SummaryEnabled || date != NotificationCalendar.LocalDate(now, user.TimeZoneId))
+        if (!user.SummaryEnabled || date != NotificationCalendar.LocalDate(now, user.TimeZoneId))
             return result;
 
         var due = DueAtUtc(date, user.SummaryLocalTime, user.TimeZoneId);
+        if (user.CalendarChangedAtUtc is { } changed && due.UtcDateTime <= changed) return result;
         return now < due
             ? result with { Reason = "notDueYet", NextDueAtUtc = due }
             : result with { Eligible = true };

@@ -1,15 +1,31 @@
+using HabitTracker.Worker.Services;
+using HabitTracker.Observability;
+using System.Diagnostics;
 using HabitTracker.Worker.Models;
 using MongoDB.Driver;
 
 namespace HabitTracker.Worker.Data;
 
-public sealed class JobExecutorRepository(IMongoDatabase database)
+public interface IPendingJobCounter
+{
+    Task<long> CountPendingAsync(CancellationToken ct);
+}
+
+public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJobCounter
 {
     private readonly IMongoCollection<Job> _jobs = database.GetCollection<Job>("jobs");
 
-    // Захват: pending с DueAtUtc <= now ИЛИ running с истёкшим lease.
-    public Task<Job?> ClaimAsync(string owner, DateTime now, TimeSpan lease, CancellationToken ct)
+    public async Task<long> CountPendingAsync(CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.count_pending", ActivityKind.Client);
+        return await _jobs.CountDocumentsAsync(x => x.Status == JobStatus.Pending,
+            new CountOptions { MaxTime = TimeSpan.FromSeconds(2) }, ct);
+    }
+
+    // Захват: pending с DueAtUtc <= now ИЛИ running с истёкшим lease.
+    public async Task<Job?> ClaimAsync(string owner, DateTime now, TimeSpan lease, CancellationToken ct)
+    {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.claim", ActivityKind.Client);
         var claimable = Builders<Job>.Filter.Or(
             Builders<Job>.Filter.And(
                 Builders<Job>.Filter.Eq(x => x.Status, JobStatus.Pending),
@@ -26,16 +42,26 @@ public sealed class JobExecutorRepository(IMongoDatabase database)
             .Inc(x => x.Attempts, 1)
             .Set(x => x.LastUpdatedAtUtc, now);
 
-        return _jobs.FindOneAndUpdateAsync(claimable, update, new()
+        var job = await _jobs.FindOneAndUpdateAsync(claimable, update, new()
         {
             Sort = Builders<Job>.Sort.Ascending(x => x.DueAtUtc).Ascending(x => x.Id),
-            ReturnDocument = ReturnDocument.After
-        }, ct)!;
+            ReturnDocument = ReturnDocument.Before
+        }, ct);
+        if (job is null) return null;
+        if (job.Status == JobStatus.Running) WorkerTelemetry.RecordExpiredLease(job.Kind);
+        job.Status = JobStatus.Running;
+        job.LeaseOwner = owner;
+        job.LeaseUntil = now + lease;
+        job.LeaseVersion++;
+        job.Attempts++;
+        job.LastUpdatedAtUtc = now;
+        return job;
     }
 
     // Продление lease. Возвращает true, если владение подтверждено.
     public async Task<bool> RenewLeaseAsync(Guid id, string owner, int leaseVersion, DateTime now, TimeSpan lease, CancellationToken ct)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.update", ActivityKind.Client);
         var filter = OwnedRunning(id, owner, leaseVersion, now);
         var update = Builders<Job>.Update.Set(x => x.LeaseUntil, now + lease);
         var result = await _jobs.UpdateOneAsync(filter, update, cancellationToken: ct);
@@ -48,6 +74,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database)
         string status, string? errorCode, CancellationToken ct, int? httpFailureCount = null, long? revision = null,
         DateTime? scheduledDueAtUtc = null)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.update", ActivityKind.Client);
         var filter = OwnedRunning(id, owner, leaseVersion, now);
         var update = Builders<Job>.Update
             .Set(x => x.Status, status)
@@ -70,6 +97,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database)
         IClientSessionHandle session, Guid id, string owner, int leaseVersion, DateTime now,
         DateTime nextDueAtUtc, int? httpFailureCount, string? errorCode, CancellationToken ct, long? revision = null)
     {
+        using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.update", ActivityKind.Client);
         var filter = OwnedRunning(id, owner, leaseVersion, now);
         var update = Builders<Job>.Update
             .Set(x => x.Status, JobStatus.Pending)

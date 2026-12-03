@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+configMapGenerator:
+  - name: observability-config
+    files:
+      - prometheus.yml
+      - prometheus-kubernetes.yml
+      - alerts.yml
+      - otel-collector.yaml
+      - filebeat.yml
+      - logstash.conf
+      - log-retention.json
+      - log-index-template.json
+      - setup-elasticsearch.sh
+generatorOptions:
+  disableNameSuffixHash: true

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using HabitTracker.Observability;
 using System.Diagnostics.Metrics;
 using HabitTracker.Contracts;
 using MassTransit;
@@ -63,6 +65,12 @@ public sealed class OutboxPublisher(MongoOutbox outbox, IBus bus, TimeProvider c
         if (item is null)
             return false;
 
+        using var activity = StartPublishActivity(item);
+        using var scope = logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["correlationId"] = item.Context.CorrelationId,
+            ["eventId"] = item.EventId
+        });
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         try
@@ -71,6 +79,7 @@ public sealed class OutboxPublisher(MongoOutbox outbox, IBus bus, TimeProvider c
         }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
+            activity?.SetStatus(ActivityStatusCode.Error);
             logger.LogWarning(error, "Publication failed for {EventId} ({Contract})", item.EventId, item.Contract);
             await outbox.RetryAsync(item, clock.GetUtcNow().UtcDateTime, ct);
             return true;
@@ -81,11 +90,22 @@ public sealed class OutboxPublisher(MongoOutbox outbox, IBus bus, TimeProvider c
         return true;
     }
 
+    internal static Activity? StartPublishActivity(OutboxEvent item)
+    {
+        ActivityContext.TryParse(item.Context.TraceParent, item.Context.TraceState, out var saved);
+        return Telemetry.ActivitySource.StartActivity("outbox.dispatch", ActivityKind.Internal,
+            parentContext: saved, tags: new ActivityTagsCollection { ["messaging.message.id"] = item.EventId.ToString() });
+    }
+
     private Task PublishAsync(OutboxEvent item, CancellationToken ct) => item.Contract switch
     {
         nameof(HabitChangedV1) => PublishAsync<HabitChangedV1>(item, ct),
         nameof(SummarySettingsChangedV1) => PublishAsync<SummarySettingsChangedV1>(item, ct),
         nameof(NotificationReadyV1) => PublishAsync<NotificationReadyV1>(item, ct),
+        nameof(DailyListSettingsChangedV1) => PublishAsync<DailyListSettingsChangedV1>(item, ct),
+        nameof(TimeZoneChangedV1) => PublishAsync<TimeZoneChangedV1>(item, ct),
+        nameof(ReminderSnoozedV1) => PublishAsync<ReminderSnoozedV1>(item, ct),
+        nameof(NotificationReadyV2) => PublishAsync<NotificationReadyV2>(item, ct),
         _ => throw new InvalidOperationException($"Unrecognized outbox contract: {item.Contract}")
     };
 
@@ -93,6 +113,6 @@ public sealed class OutboxPublisher(MongoOutbox outbox, IBus bus, TimeProvider c
         bus.Publish(item.Read<T>(), context =>
         {
             context.Mandatory = true;
-            item.Context.Apply(context, item.EventId);
+            (Activity.Current is null ? item.Context : EventContext.Capture(item.Context.CorrelationId)).Apply(context, item.EventId);
         }, ct);
 }

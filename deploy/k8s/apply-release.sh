@@ -19,7 +19,8 @@ done
 
 context=$(kubectl config current-context)
 kube=(kubectl --context "$context" --namespace habit-tracker)
-apps=(notifications worker webapi frontend)
+# WebAPI must accept summaries before the new Worker starts scheduling them.
+apps=(notifications webapi worker frontend)
 base_url=https://habit-tracker.duckdns.org
 diagnostics="$PWD/deploy-diagnostics.log"
 

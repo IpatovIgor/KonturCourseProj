@@ -4,12 +4,14 @@ import HabitForm from './HabitForm.jsx'
 import QueryState from './QueryState.jsx'
 import ReminderSettings from './notifications/ReminderSettings.jsx'
 import useQuery from './useQuery.js'
+import { PauseSettings } from './UserFeatures.jsx'
 
 const dayLabels = {
   completed: 'Выполнено',
   missed: 'Пропущено',
   pending: 'Ожидает выполнения',
   notScheduled: 'Не запланировано',
+  paused: 'На паузе',
 }
 
 function Statistics({ data }) {
@@ -25,7 +27,7 @@ function Statistics({ data }) {
   return <dl className="metrics">{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
 
-export default function HabitDetails({ id, api, today, revision, pending, onBack, onMissing, onSave, onArchive, onToggle }) {
+export default function HabitDetails({ id, api, today, revision, pending, onBack, onMissing, onSave, onArchive, onToggle, onChanged, extensionsEnabled }) {
   const [editing, setEditing] = useState(false)
   const [range, setRange] = useState(undefined)
   const [draft, setDraft] = useState(null)
@@ -115,6 +117,7 @@ export default function HabitDetails({ id, api, today, revision, pending, onBack
         )}
       </section>
       <ReminderSettings api={api.notifications} id={id} archived={archived} />
+      {extensionsEnabled && !archived && api.pause && <PauseSettings api={api} id={id} today={serverDate} revision={revision} onChanged={onChanged} />}
       <section className="panel">
         <h2>Период</h2>
         <QueryState query={today} />

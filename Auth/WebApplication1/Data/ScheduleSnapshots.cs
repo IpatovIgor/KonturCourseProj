@@ -11,24 +11,41 @@ public sealed record HabitScheduleSnapshot(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ReminderFirstEligibleDate { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? ReminderSettingsChangedAtUtc { get; init; }
 
-    public static HabitScheduleSnapshot From(Habit habit, string timeZoneId) =>
+    public PauseIntervalV1[] Pauses { get; init; } = [];
+    public long CalendarRevision { get; init; }
+
+    public static HabitScheduleSnapshot From(Habit habit, string timeZoneId, long calendarRevision = 0) =>
         new HabitScheduleSnapshot(habit.UserId.ToString(), habit.Id.ToString(), habit.Revision, habit.Status, habit.StartDate,
             habit.ScheduleVersions.Select(version => new ScheduleVersionV1(version.EffectiveFrom, version.DaysOfWeek))
                 .ToArray(), timeZoneId, habit.ReminderEnabled, habit.ReminderLocalTime)
-        { ReminderFirstEligibleDate = habit.ReminderFirstEligibleDate };
+        {
+            ReminderFirstEligibleDate = habit.ReminderFirstEligibleDate,
+            ReminderSettingsChangedAtUtc = habit.ReminderSettingsChangedAtUtc,
+            Pauses = habit.Pauses.Select(p => new PauseIntervalV1(p.From, p.To)).ToArray(),
+            CalendarRevision = calendarRevision
+        };
 
     public HabitChangedV1 AsEvent(string change, DateTime now, EventContext context) =>
         new HabitChangedV1(Guid.NewGuid(), now, context.CorrelationId, UserId, HabitId, Revision, change, Status, StartDate,
             ScheduleVersions, TimeZoneId, ReminderEnabled, ReminderLocalTime)
-        { ReminderFirstEligibleDate = ReminderFirstEligibleDate };
+        {
+            ReminderFirstEligibleDate = ReminderFirstEligibleDate,
+            ReminderSettingsChangedAtUtc = ReminderSettingsChangedAtUtc,
+            Pauses = Pauses,
+            CalendarRevision = CalendarRevision
+        };
 }
 
 public sealed record SummaryScheduleSnapshot(string UserId, long Revision, bool Enabled, string LocalTime, string TimeZoneId)
 {
+    public long CalendarRevision { get; init; }
+
     public static SummaryScheduleSnapshot From(User user) =>
-        new(user.Id!, user.SummaryRevision, user.SummaryEnabled, user.SummaryLocalTime, user.TimeZoneId);
+        new(user.Id!, user.SummaryRevision, user.SummaryEnabled, user.SummaryLocalTime, user.TimeZoneId) { CalendarRevision = user.CalendarRevision };
 
     public SummarySettingsChangedV1 AsEvent(DateTime now, EventContext context) =>
-        new(Guid.NewGuid(), now, context.CorrelationId, UserId, Revision, Enabled, LocalTime, TimeZoneId);
+        new(Guid.NewGuid(), now, context.CorrelationId, UserId, Revision, Enabled, LocalTime, TimeZoneId) { CalendarRevision = CalendarRevision };
 }

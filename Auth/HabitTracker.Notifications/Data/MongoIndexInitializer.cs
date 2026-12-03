@@ -1,8 +1,9 @@
 using MongoDB.Driver;
+using HabitTracker.Messaging;
 
 namespace HabitTracker.Notifications.Data;
 
-public sealed class MongoIndexInitializer(NotificationRepository repository, ILogger<MongoIndexInitializer> logger)
+public sealed class MongoIndexInitializer(NotificationRepository repository, MongoOutbox outbox, ILogger<MongoIndexInitializer> logger)
     : BackgroundService
 {
     private volatile bool _ready;
@@ -15,6 +16,7 @@ public sealed class MongoIndexInitializer(NotificationRepository repository, ILo
             try
             {
                 await repository.EnsureIndexesAsync(stoppingToken);
+                await outbox.EnsureIndexesAsync(stoppingToken);
                 _ready = true;
                 return;
             }

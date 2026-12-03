@@ -3,12 +3,11 @@ using Microsoft.AspNetCore.Mvc.ApplicationModels;
 namespace BackEnd.Controllers;
 
 [AttributeUsage(AttributeTargets.Method)]
-internal sealed class NotificationSettingsEndpointAttribute(bool dailySummary = false) : Attribute
+internal sealed class NotificationSettingsEndpointAttribute : Attribute
 {
-    public bool DailySummary { get; } = dailySummary;
 }
 
-internal sealed class HideNotificationSettings(bool notificationsEnabled, bool dailySummaryEnabled) : IApplicationModelConvention
+internal sealed class HideNotificationSettings(bool notificationsEnabled) : IApplicationModelConvention
 {
     public void Apply(ApplicationModel application)
     {
@@ -16,7 +15,7 @@ internal sealed class HideNotificationSettings(bool notificationsEnabled, bool d
         {
             var settingsActions = controller.Actions
                 .Where(action => action.Attributes.OfType<NotificationSettingsEndpointAttribute>()
-                    .Any(attribute => !notificationsEnabled || attribute.DailySummary && !dailySummaryEnabled))
+                    .Any() && !notificationsEnabled)
                 .ToArray();
             foreach (var action in settingsActions)
                 controller.Actions.Remove(action);

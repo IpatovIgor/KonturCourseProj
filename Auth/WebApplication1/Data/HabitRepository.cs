@@ -23,6 +23,10 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
             var filter = Builders<User>.Filter.Eq(user => user.Id, owner.ToString());
             var user = await _users.Find(session, filter).FirstOrDefaultAsync(token);
             var habit = build(user);
+            if ((features.Value.HabitExtensionsEnabled || (user?.CalendarRevision ?? 0) > 0) && habit.ReminderEnabled)
+                habit.ReminderSettingsChangedAtUtc = clock.GetUtcNow().UtcDateTime;
+            if (features.Value.HabitExtensionsEnabled)
+                await _users.UpdateOneAsync(session, filter, Builders<User>.Update.Inc(u => u.CalendarWriteRevision, 1), cancellationToken: token);
             if (user is { TimeZoneLocked: false })
             {
                 var update = Builders<User>.Update.Set(profile => profile.TimeZoneId, user.TimeZoneId)
@@ -32,7 +36,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
 
             await _habits.InsertOneAsync(session, habit, cancellationToken: token);
             if (features.Value.NotificationsEnabled)
-                await AddEventAsync(session, habit, user?.TimeZoneId ?? User.DefaultTimeZoneId, "created", context, token);
+                await AddEventAsync(session, habit, user?.TimeZoneId ?? User.DefaultTimeZoneId, "created", context, token, user?.CalendarRevision ?? 0);
             return habit;
         }, ct);
     }
@@ -60,7 +64,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         _habits.Find(OwnedHabits(owner) & Builders<Habit>.Filter.Eq(habit => habit.Status, "active"))
             .Sort(HabitSort).ToListAsync(ct);
 
-    public Task<bool> TrySaveAsync(Habit habit, CancellationToken ct)
+    public Task<bool> TrySaveAsync(Habit habit, CancellationToken ct, long expectedCalendarRevision = 0)
     {
         var filters = Builders<Habit>.Filter;
         var revision = filters.Eq(item => item.Revision, habit.Revision);
@@ -79,6 +83,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         var context = events.Capture();
         return database.InSnapshotAsync(async (session, token) =>
         {
+            await GuardCalendarAsync(session, habit.UserId, expectedCalendarRevision, token);
             var saved = await _habits.FindOneAndUpdateAsync(session, filter, update,
                 new FindOneAndUpdateOptions<Habit> { ReturnDocument = ReturnDocument.After }, token);
             if (saved is null)
@@ -89,11 +94,12 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         }, ct);
     }
 
-    public Task<Habit?> SaveReminderAsync(ObjectId owner, ObjectId id, NotificationSettings settings, CancellationToken ct)
+    public Task<Habit?> SaveReminderAsync(ObjectId owner, ObjectId id, NotificationSettings settings, CancellationToken ct, long expectedCalendarRevision = 0)
     {
         var context = events.Capture();
         return database.InSnapshotAsync<Habit?>(async (session, token) =>
         {
+            await GuardCalendarAsync(session, owner, expectedCalendarRevision, token);
             var filter = OwnedHabit(owner, id);
             var habit = await _habits.Find(session, filter).FirstOrDefaultAsync(token);
             if (habit is null)
@@ -111,10 +117,13 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
                 .Set(item => item.ReminderFirstEligibleDate, settings.FirstEligibleDate(now, zone))
                 .Set(item => item.UpdatedAt, now.UtcDateTime)
                 .Inc(item => item.Revision, 1);
+            if (features.Value.HabitExtensionsEnabled || habit.ReminderSettingsChangedAtUtc is not null
+                || (user?.CalendarRevision ?? 0) > 0)
+                update = update.Set(item => item.ReminderSettingsChangedAtUtc, now.UtcDateTime);
             var saved = await _habits.FindOneAndUpdateAsync(session, filter, update,
                 new FindOneAndUpdateOptions<Habit> { ReturnDocument = ReturnDocument.After }, token);
             if (features.Value.NotificationsEnabled)
-                await AddEventAsync(session, saved, zone, "reminderChanged", context, token);
+                await AddEventAsync(session, saved, zone, "reminderChanged", context, token, user?.CalendarRevision ?? 0);
             return saved;
         }, ct);
     }
@@ -131,7 +140,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
     }
 
     public async Task SetCompletionAsync(ObjectId owner, ObjectId id, string date, bool completed,
-        Func<Habit?, DateTime> validate, CancellationToken ct)
+        Func<Habit?, DateTime> validate, CancellationToken ct, long expectedCalendarRevision = 0)
     {
         var context = events.Capture();
         try
@@ -146,6 +155,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
 
         Task<bool> WriteAsync() => database.InSnapshotAsync(async (session, token) =>
         {
+            await GuardCalendarAsync(session, owner, expectedCalendarRevision, token);
             var habitFilter = OwnedHabit(owner, id);
             var habit = await _habits.Find(session, habitFilter).FirstOrDefaultAsync(token);
             var now = validate(habit);
@@ -170,6 +180,22 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         }, ct);
     }
 
+    private async Task GuardCalendarAsync(IClientSessionHandle session, ObjectId owner, long expected, CancellationToken ct)
+    {
+        var f = Builders<User>.Filter;
+        var revision = f.Eq(u => u.CalendarRevision, expected);
+        if (expected == 0) revision |= f.Exists(u => u.CalendarRevision, false);
+        var filter = f.Eq(u => u.Id, owner.ToString()) & revision;
+        // With extensions disabled no timezone writes are accepted. Keep revision validation
+        // for accounts activated earlier, without introducing fields into legacy documents.
+        var matched = features.Value.HabitExtensionsEnabled
+            ? (await _users.UpdateOneAsync(session, filter,
+                Builders<User>.Update.Inc(u => u.CalendarWriteRevision, 1), cancellationToken: ct)).MatchedCount != 0
+            : await _users.Find(session, filter).AnyAsync(ct);
+        if (!matched)
+            throw new HabitApiException(409, "calendar_changed", "Часовой пояс изменился. Обновите страницу и повторите действие");
+    }
+
     public async Task EnsureIndexesAsync(CancellationToken ct)
     {
         await _habits.Indexes.CreateOneAsync(new CreateIndexModel<Habit>(
@@ -191,12 +217,12 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
             return;
 
         var user = await _users.Find(session, item => item.Id == habit.UserId.ToString()).FirstOrDefaultAsync(ct);
-        await AddEventAsync(session, habit, user?.TimeZoneId ?? User.DefaultTimeZoneId, change, context, ct);
+        await AddEventAsync(session, habit, user?.TimeZoneId ?? User.DefaultTimeZoneId, change, context, ct, user?.CalendarRevision ?? 0);
     }
 
     private Task AddEventAsync(IClientSessionHandle session, Habit habit, string zone, string change,
-        EventContext context, CancellationToken ct) => outbox.InsertAsync(session,
-        HabitScheduleSnapshot.From(habit, zone).AsEvent(change, clock.GetUtcNow().UtcDateTime, context), context, ct);
+        EventContext context, CancellationToken ct, long calendarRevision = 0) => outbox.InsertAsync(session,
+        HabitScheduleSnapshot.From(habit, zone, calendarRevision).AsEvent(change, clock.GetUtcNow().UtcDateTime, context), context, ct);
 
     private static FilterDefinition<Habit> OwnedHabits(ObjectId owner) =>
         Builders<Habit>.Filter.Eq(habit => habit.UserId, owner);

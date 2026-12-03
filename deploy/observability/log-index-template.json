@@ -1,0 +1,20 @@
+{
+  "index_patterns": ["habit-tracker-logs-*"],
+  "priority": 200,
+  "template": {
+    "settings": {"index.lifecycle.name":"habit-tracker-logs-7d","number_of_shards":1,"number_of_replicas":0},
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "@timestamp":{"type":"date"}, "timestamp":{"type":"date"},
+        "level":{"type":"keyword"}, "service":{"type":"keyword"}, "environment":{"type":"keyword"},
+        "correlationId":{"type":"keyword"}, "traceId":{"type":"keyword"}, "spanId":{"type":"keyword"},
+        "jobId":{"type":"keyword"}, "eventId":{"type":"keyword"}, "notificationId":{"type":"keyword"},
+        "kind":{"type":"keyword"}, "result":{"type":"keyword"}, "route":{"type":"keyword"},
+        "method":{"type":"keyword"}, "contract":{"type":"keyword"}, "elapsedMs":{"type":"double"},
+        "status":{"type":"integer"}, "duration":{"type":"double"},
+        "message":{"type":"text"}, "exception":{"properties":{"type":{"type":"keyword"},"stackTrace":{"type":"text"}}}
+      }
+    }
+  }
+}

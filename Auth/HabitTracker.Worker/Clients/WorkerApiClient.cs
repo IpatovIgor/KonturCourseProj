@@ -26,6 +26,22 @@ public sealed class WorkerApiClient
     public Task<SchedulePage<SummaryScheduleSnapshot>> SummaryPageAsync(string? after, int limit, CancellationToken ct) =>
         GetPageAsync<SummaryScheduleSnapshot>("summary-schedules", after, limit, ct);
 
+    public Task<SchedulePage<DailyListScheduleSnapshot>> DailyListPageAsync(string? after, int limit, CancellationToken ct) =>
+        GetPageAsync<DailyListScheduleSnapshot>("daily-list-schedules", after, limit, ct);
+    public Task<SchedulePage<UserCalendarSnapshot>> CalendarPageAsync(string? after, int limit, CancellationToken ct) =>
+        GetPageAsync<UserCalendarSnapshot>("user-calendars", after, limit, ct);
+    public Task<UserCalendarSnapshot> CalendarAsync(string userId, CancellationToken ct) =>
+        GetAsync<UserCalendarSnapshot>($"internal/v1/users/{Uri.EscapeDataString(userId)}/calendar", ct);
+    public async Task<DailyListEligibility> DailyListAsync(string userId, string kind, string date, CancellationToken ct)
+    {
+        var result = await GetAsync<DailyListEligibility>($"internal/v1/users/{Uri.EscapeDataString(userId)}/daily-lists/{kind}?date={date}", ct);
+        ValidateEligibility(result.Eligible, result.Revision, result.Reason, result.NextDueAtUtc);
+        if (result.Items is null || result.Items.Any(item => item is null ||
+            !MongoDB.Bson.ObjectId.TryParse(item.HabitId, out _) || string.IsNullOrWhiteSpace(item.HabitName)))
+            throw new WorkerApiContractException("invalid_daily_list");
+        return result;
+    }
+
     private async Task<SchedulePage<T>> GetPageAsync<T>(string resource, string? after, int limit, CancellationToken ct)
     {
         var page = await GetAsync<SchedulePage<T>>($"internal/v1/{resource}?limit={limit}"
@@ -37,10 +53,10 @@ public sealed class WorkerApiClient
         return page;
     }
 
-    public async Task<ReminderEligibility> ReminderAsync(string userId, string habitId, string localDate, CancellationToken ct)
+    public async Task<ReminderEligibility> ReminderAsync(string userId, string habitId, string localDate, CancellationToken ct, bool snooze = false)
     {
         var result = await GetAsync<ReminderEligibility>(
-            $"internal/v1/users/{Uri.EscapeDataString(userId)}/habits/{Uri.EscapeDataString(habitId)}/reminder?date={localDate}", ct);
+            $"internal/v1/users/{Uri.EscapeDataString(userId)}/habits/{Uri.EscapeDataString(habitId)}/reminder?date={localDate}" + (snooze ? "&snooze=true" : ""), ct);
         ValidateEligibility(result.Eligible, result.Revision, result.Reason, result.NextDueAtUtc);
         if (result.HabitName is null || (result.Eligible && string.IsNullOrWhiteSpace(result.HabitName)))
             throw new WorkerApiContractException("invalid_habit_name");

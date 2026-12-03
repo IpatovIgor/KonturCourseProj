@@ -7,11 +7,14 @@ import QueryState from './QueryState.jsx'
 import NotificationPanel from './notifications/NotificationPanel.jsx'
 import SummarySettings from './notifications/SummarySettings.jsx'
 import useQuery from './useQuery.js'
+import SettingsForm from './notifications/SettingsForm.jsx'
+import { OverallStatistics, ProfileSettings } from './UserFeatures.jsx'
 
 const sections = [
   ['today', 'Сегодня'],
   ['active', 'Все привычки'],
   ['archived', 'Архив'],
+  ['statistics', 'Статистика'],
 ]
 
 function HabitList({ habits, onOpen, onToggle, locked, toggleDisabled }) {
@@ -50,13 +53,15 @@ export default function HabitTracker({ api, onLogout, notifications }) {
   const writing = useRef(false)
 
   const today = useQuery(api.today, revision)
+  const features = useQuery(api.features)
+  const extensionsEnabled = features.data?.habitExtensionsEnabled === true
   const scheduleRevision = revision + ':' + (today.data?.date ?? '')
   const loadPage = useCallback(async (signal) => {
     const list = await api.list(section, page, signal)
     const last = lastPage(list)
     return page > last ? api.list(section, last, signal) : list
   }, [api, section, page])
-  const list = useQuery(section === 'today' ? null : loadPage, scheduleRevision)
+  const list = useQuery(['today', 'statistics'].includes(section) ? null : loadPage, scheduleRevision)
 
   useEffect(() => {
     function refreshWhenVisible() {
@@ -155,12 +160,15 @@ export default function HabitTracker({ api, onLogout, notifications }) {
         <button type="button" onClick={onLogout}>Выйти</button>
       </header>
       <div className="notifications">
-        <NotificationPanel {...notifications} onOpenHabit={openHabit} locked={pending} />
+        <NotificationPanel {...notifications} currentDate={today.data?.date} snooze={extensionsEnabled ? notifications.snooze : undefined} onOpenHabit={openHabit} locked={pending} />
         <SummarySettings api={api.notifications} />
+        {extensionsEnabled && api.notifications.getMorning && <SettingsForm load={api.notifications.getMorning} save={api.notifications.saveMorning} enabledLabel="Присылать утренний план" saveLabel="Сохранить утренний план" disclosureTitle="Утренний план" />}
+        {extensionsEnabled && api.notifications.getEvening && <SettingsForm load={api.notifications.getEvening} save={api.notifications.saveEvening} enabledLabel="Присылать вечерний список" saveLabel="Сохранить вечерний список" disclosureTitle="Вечерний список" />}
+        {extensionsEnabled && api.profile && <ProfileSettings api={api} onChanged={() => setRevision((value) => value + 1)} />}
       </div>
       <div className="toolbar">
         <nav aria-label="Разделы">
-          {sections.map(([key, label]) => (
+          {sections.filter(([key]) => key !== 'statistics' || extensionsEnabled).map(([key, label]) => (
             <button key={key} type="button" aria-current={key === section ? 'page' : undefined} onClick={() => navigate(key)} disabled={pending}>{label}</button>
           ))}
         </nav>
@@ -183,7 +191,11 @@ export default function HabitTracker({ api, onLogout, notifications }) {
           onSave={(fields) => mutate(() => api.edit(selected, fields), 'Изменения сохранены.')}
           onArchive={archiveHabit}
           onToggle={toggleCompletion}
+          onChanged={() => setRevision((value) => value + 1)}
+          extensionsEnabled={extensionsEnabled}
         />
+      ) : section === 'statistics' ? (
+        <OverallStatistics api={api} today={today} revision={scheduleRevision} onOpenHabit={openHabit} />
       ) : (
         <section className="panel">
           <h2>{title}</h2>

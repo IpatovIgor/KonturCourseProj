@@ -3,6 +3,7 @@ using MongoDB.Bson.Serialization.Attributes;
 
 namespace BackEnd.Models;
 
+[BsonIgnoreExtraElements]
 public sealed class Habit
 {
     [BsonId]
@@ -45,6 +46,14 @@ public sealed class Habit
     [BsonElement("reminderFirstEligibleDate"), BsonIgnoreIfNull]
     public string? ReminderFirstEligibleDate { get; set; }
 
+    [BsonElement("reminderSettingsChangedAtUtc"), BsonIgnoreIfNull]
+    public DateTime? ReminderSettingsChangedAtUtc { get; set; }
+
+    [BsonElement("pauses")]
+    public List<HabitPause> Pauses { get; set; } = [];
+
+    public bool ShouldSerializePauses() => Pauses.Count != 0;
+
     [BsonElement("revision")]
     public long Revision { get; set; }
 }
@@ -69,4 +78,13 @@ public sealed class HabitCompletion
 
     [BsonElement("createdAt")]
     public DateTime CreatedAt { get; set; }
+}
+
+public sealed record HabitPause(
+    [property: BsonElement("from")] string From,
+    [property: BsonElement("to")] string To)
+{
+    [BsonElement("closed"), BsonIgnoreIfDefault]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Closed { get; init; }
 }

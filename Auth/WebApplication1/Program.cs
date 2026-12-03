@@ -1,3 +1,4 @@
+using HabitTracker.Observability;
 using BackEnd.Controllers;
 using BackEnd.Data;
 using BackEnd.Services;
@@ -18,6 +19,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddObservability("webapi");
 
 // 1. Подключаем настройки из appsettings.json
 builder.Services.Configure<MongoDbSettings>(
@@ -33,7 +35,7 @@ builder.Services.AddOptions<JwtSettings>()
 // 2. Регистрируем наши сервисы и репозиторий
 // ВАЖНО: Регистрируем интерфейс IUserRepository, а реализацией назначаем UserRepository
 builder.Services.AddSingleton<IMongoClient>(services =>
-    new MongoClient(services.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString));
+    new MongoClient(MongoClientSettings.FromConnectionString(services.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString).WithTelemetry()));
 builder.Services.AddSingleton(services =>
     services.GetRequiredService<IMongoClient>().GetDatabase(
         services.GetRequiredService<IOptions<MongoDbSettings>>().Value.DatabaseName));
@@ -48,6 +50,7 @@ builder.Services.AddSingleton<RequestEventContext>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<WorkerScheduleRepository>();
 builder.Services.AddScoped<WorkerSchedules>();
+builder.Services.AddScoped<DevelopmentFeatures>();
 builder.Services.AddScoped<WorkerKeyFilter>();
 
 var rabbit = builder.Configuration.GetSection("RabbitMq").Get<RabbitMqSettings>();
@@ -83,7 +86,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 builder.Services.AddOptions<MvcOptions>()
     .Configure<IOptions<NotificationFeatures>>((mvc, features) =>
     {
-        mvc.Conventions.Add(new HideNotificationSettings(features.Value.NotificationsEnabled, features.Value.DailySummaryEnabled));
+        mvc.Conventions.Add(new HideNotificationSettings(features.Value.NotificationsEnabled));
     });
 builder.Services.AddAuthorization();
 
@@ -145,10 +148,10 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo 
-    { 
+    c.SwaggerDoc("v1", new OpenApiInfo
+    {
         Title = "Habit Tracker API",
-        Version = "v1" 
+        Version = "v1"
     });
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
@@ -161,6 +164,7 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+app.UseObservability();
 
 // 6. Включаем Swagger с принудительным OpenAPI 2.0 (чтобы UI не выдавал ошибку)
 if (app.Environment.IsDevelopment())
@@ -169,7 +173,7 @@ if (app.Environment.IsDevelopment())
     {
         c.SerializeAsV2 = true;
     });
-    
+
     app.UseSwaggerUI(c =>
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "Habit Tracker API v1");

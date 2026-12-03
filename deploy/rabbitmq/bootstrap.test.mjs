@@ -56,7 +56,7 @@ try {
   bootstrap(clean, 0)
   bootstrap(clean, 0)
   const bindings = await management('/bindings/' + clean)
-  assert.equal(bindings.filter(binding => binding.source).length, 5)
+  assert.equal(bindings.filter(binding => binding.source).length, definitions.bindings.length)
   const queues = await management('/queues/' + clean)
   assert.equal(queues.length, 2)
   assert.ok(queues.every(queue => queue.type === 'classic' && queue.durable && !queue.auto_delete))
@@ -85,7 +85,7 @@ try {
   bootstrap(conflict, 2)
   const saved = await management('/queues/' + conflict)
   assert.equal(saved.find(queue => queue.name === incompatible.queues[0].name).durable, false)
-  assert.equal((await management('/bindings/' + conflict)).filter(binding => binding.source).length, 5)
+  assert.equal((await management('/bindings/' + conflict)).filter(binding => binding.source).length, definitions.bindings.length)
 
   prepare(argumentConflict)
   const unexpectedArguments = forVhost(argumentConflict)

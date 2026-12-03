@@ -54,6 +54,12 @@ check_bindings() {
             required["habit-changed-v1", worker, "exchange"] = 1
             required["summary-settings-changed-v1", worker, "exchange"] = 1
             required["notification-ready-v1", notifications, "exchange"] = 1
+            required["daily-list-settings-changed-v1", worker, "exchange"] = 1
+            required["time-zone-changed-v1", worker, "exchange"] = 1
+            required["reminder-snoozed-v1", worker, "exchange"] = 1
+            required["notification-ready-v2", notifications, "exchange"] = 1
+            checked["daily-list-settings-changed-v1"] = checked["time-zone-changed-v1"] = 1
+            checked["reminder-snoozed-v1"] = checked["notification-ready-v2"] = 1
             required[worker, worker, "queue"] = 1
             required[notifications, notifications, "queue"] = 1
             checked["habit-changed-v1"] = checked["summary-settings-changed-v1"] = 1
@@ -78,7 +84,7 @@ check_topology() {
     queue_result=0
     exchange_result=0
     check_resources list_queues 'worker-habit-events-v1 notifications-ready-v1' classic || queue_result=$?
-    check_resources list_exchanges 'habit-changed-v1 summary-settings-changed-v1 notification-ready-v1 worker-habit-events-v1 notifications-ready-v1' fanout || exchange_result=$?
+    check_resources list_exchanges 'habit-changed-v1 summary-settings-changed-v1 notification-ready-v1 daily-list-settings-changed-v1 time-zone-changed-v1 reminder-snoozed-v1 notification-ready-v2 worker-habit-events-v1 notifications-ready-v1' fanout || exchange_result=$?
     if [ "$queue_result" -ge 2 ]; then return "$queue_result"; fi
     if [ "$exchange_result" -ge 2 ]; then return "$exchange_result"; fi
     binding_result=0

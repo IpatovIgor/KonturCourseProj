@@ -49,6 +49,42 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "daily-list-settings-changed-v1",
+      "vhost": "habit-tracker",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "time-zone-changed-v1",
+      "vhost": "habit-tracker",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "reminder-snoozed-v1",
+      "vhost": "habit-tracker",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "notification-ready-v2",
+      "vhost": "habit-tracker",
+      "type": "fanout",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -109,6 +145,38 @@
       "vhost": "habit-tracker",
       "destination": "notifications-ready-v1",
       "destination_type": "queue",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "daily-list-settings-changed-v1",
+      "vhost": "habit-tracker",
+      "destination": "worker-habit-events-v1",
+      "destination_type": "exchange",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "time-zone-changed-v1",
+      "vhost": "habit-tracker",
+      "destination": "worker-habit-events-v1",
+      "destination_type": "exchange",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "reminder-snoozed-v1",
+      "vhost": "habit-tracker",
+      "destination": "worker-habit-events-v1",
+      "destination_type": "exchange",
+      "routing_key": "",
+      "arguments": {}
+    },
+    {
+      "source": "notification-ready-v2",
+      "vhost": "habit-tracker",
+      "destination": "notifications-ready-v1",
+      "destination_type": "exchange",
       "routing_key": "",
       "arguments": {}
     }

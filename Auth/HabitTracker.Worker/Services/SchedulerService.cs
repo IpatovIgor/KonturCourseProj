@@ -16,7 +16,7 @@ public sealed class SchedulerService(
     BootstrapReadiness readiness,
     IOptions<WorkerOptions> options,
     TimeProvider clock,
-    ILogger<SchedulerService> logger) : BackgroundService
+    ILogger<SchedulerService> logger, ExtendedSchedules? extended = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -43,10 +43,10 @@ public sealed class SchedulerService(
 
     internal async Task TickAsync(CancellationToken ct)
     {
+        if (extended is not null) await extended.TickAsync(ct);
         var now = clock.GetUtcNow();
         await ScheduleHabitsAsync(now, ct);
-        if (options.Value.DailySummaryEnabled)
-            await ScheduleSummariesAsync(now, ct);
+        await ScheduleSummariesAsync(now, ct);
     }
 
     private async Task ScheduleHabitsAsync(DateTimeOffset now, CancellationToken ct)
@@ -169,6 +169,7 @@ public sealed class SchedulerService(
         ScheduledDueAtUtc = dueAtUtc,
         TimeZoneId = habit.TimeZoneId,
         ScheduleRevision = habit.Revision,
+        LastEventId = habit.LastEventId,
         LastCorrelationId = habit.LastCorrelationId,
         LastTraceParent = habit.LastTraceParent,
         LastTraceState = habit.LastTraceState,
@@ -186,6 +187,7 @@ public sealed class SchedulerService(
         DueAtUtc = dueAtUtc,
         TimeZoneId = summary.TimeZoneId,
         ScheduleRevision = summary.Revision,
+        LastEventId = summary.LastEventId,
         LastCorrelationId = summary.LastCorrelationId,
         LastTraceParent = summary.LastTraceParent,
         LastTraceState = summary.LastTraceState,

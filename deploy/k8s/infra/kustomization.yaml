@@ -10,12 +10,15 @@ configMapGenerator:
   - name: backend-config
     literals:
       - ASPNETCORE_HTTP_PORTS=80
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_TRACES_SAMPLER=always_on
       - JwtSettings__Issuer=HabitTrackerAuthService
       - JwtSettings__Audience=HabitTrackerClient
       - RabbitMq__Host=rabbitmq
       - RabbitMq__VirtualHost=habit-tracker
       - RabbitMq__Username=habit-tracker-app
       - Features__NotificationsEnabled=true
-      - Features__DailySummaryEnabled=false
+      - Features__HabitExtensionsEnabled=false
 generatorOptions:
   disableNameSuffixHash: true
