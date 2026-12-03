@@ -201,14 +201,11 @@ kubectl diff -f habit-tracker-release.yaml
 kubectl -n habit-tracker apply -f deploy/k8s/infra/network-policies.yaml
 ```
 
-Все новые consumers поддерживают старые контракты v1. Для первого облачного обновления оставить `Features__HabitExtensionsEnabled=false` в `backend-config`. В этом режиме регистрация и обычные операции с привычками сохраняют прежнюю схему BSON. Обновить Notifications, WebAPI, Worker и frontend, дождаться готовности всех реплик. После проверки регистрации, входа и операций с привычками администратор включает функции и перезапускает WebAPI и Notifications.
+Все новые consumers поддерживают старые контракты v1. В пакете CD флаг `Features__HabitExtensionsEnabled` задан явно как `"true"` в Deployment WebAPI (`applications.yaml`) и Notifications (`notifications.yaml`). Он включает профиль и смену часового пояса, паузы привычек, утренний и вечерний списки, общую статистику и повтор напоминания. Явный `env` Deployment имеет приоритет над значением из `backend-config`, подключённого через `envFrom`.
 
-```sh
-kubectl -n habit-tracker patch configmap backend-config --type=merge -p '{"data":{"Features__HabitExtensionsEnabled":"true"}}'
-kubectl -n habit-tracker rollout restart deployment/webapi deployment/notifications
-kubectl -n habit-tracker rollout status deployment/webapi
-kubectl -n habit-tracker rollout status deployment/notifications
-```
+Чтобы изменить флаг, поменять его значение в обоих манифестах и создать PR в `main`. После слияния workflow проверит и опубликует образы, затем применит манифесты с новым значением и дождётся готовности сервисов. Изменение `env` само запускает rollout. После успешной выкладки обновить страницу: frontend читает доступность функций из `/api/features`. Для отключения дополнительных операций таким же PR установить `"false"` в обоих Deployment.
+
+Перед первой активацией обновить инфраструктуру по инструкции выше и проверить регистрацию, вход и обычные операции с привычками на совместимой версии приложений. Флаг в инфраструктурном `backend-config` остаётся исходным значением для конфигураций без явного переопределения; переключение этого ConfigMap не изменит значение, заданное в Deployment.
 
 Compose включает функции локально. Notifications получает внутренний адрес WebAPI и ключ Worker, а сетевая политика разрешает его запросы в WebAPI для проверки текущего календаря. Bootstrap Worker имеет новую версию маркера и загружает пользовательские календари и дневные списки.
 

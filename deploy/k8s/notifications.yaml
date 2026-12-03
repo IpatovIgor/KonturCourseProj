@@ -37,6 +37,8 @@ spec:
             - configMapRef:
                 name: backend-config
           env:
+            - name: Features__HabitExtensionsEnabled
+              value: "true"
             - name: WorkerApi__BaseUrl
               value: "http://webapi"
             - name: WorkerApi__SharedKey

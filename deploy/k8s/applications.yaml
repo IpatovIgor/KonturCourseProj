@@ -35,6 +35,8 @@ spec:
             - configMapRef:
                 name: backend-config
           env:
+            - name: Features__HabitExtensionsEnabled
+              value: "true"
             - name: MongoDbSettings__DatabaseName
               value: "habit_tracker_auth"
             - name: MongoDbSettings__ConnectionString
