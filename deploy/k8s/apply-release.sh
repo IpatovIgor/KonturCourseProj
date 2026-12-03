@@ -32,14 +32,15 @@ changed=false
 smoke() {
     local path status
     "${kube[@]}" wait --for=condition=Ready certificate/habit-tracker --timeout=180s || return 1
-    status=$(curl --silent --show-error --retry 3 --max-time 15 --output /dev/null \
+    # curl 8.5 truncates the output before retrying; /dev/null cannot be truncated.
+    status=$(curl --silent --show-error --retry 3 --max-time 15 --output "$scratch/http-response" \
         --write-out '%{http_code}' "$base_url/") || return 1
     if [[ "$status" != 200 ]]; then
         echo "Expected HTTP 200 for the frontend, got $status." >&2
         return 1
     fi
     for path in /api/habits /api/notifications; do
-        status=$(curl --silent --show-error --retry 3 --max-time 15 --output /dev/null \
+        status=$(curl --silent --show-error --retry 3 --max-time 15 --output "$scratch/http-response" \
             --write-out '%{http_code}' "$base_url$path") || return 1
         if [[ "$status" != 401 ]]; then
             echo "Expected HTTP 401 without a token at $path, got $status." >&2
@@ -70,7 +71,7 @@ cleanup() {
             echo "Could not restore the previous application resources." | tee -a "$diagnostics" || true
         fi
     fi
-    rm -f -- "$previous"
+    rm -f -- "$previous" "$scratch/http-response"
     rmdir -- "$scratch"
     exit "$status"
 }
