@@ -1,47 +1,129 @@
-# Трекер привычек
+# Habit Tracker
 
-Локальный стенд запускает React, WebAPI, Worker, Notifications, MongoDB replica set и RabbitMQ. Интерфейс, API и SignalR доступны по одному адресу [localhost:8080](http://localhost:8080).
+Веб-приложение для отслеживания привычек: пользователь создаёт привычки и расписание, отмечает выполнение и просматривает историю и статистику. Напоминания и ежедневные сводки приходят в браузер в реальном времени.
 
-## Запуск
+## Технологии
 
-Нужен Docker с плагином Compose. Из корня скопируйте `.env.example` в `.env` и задайте разные случайные значения для `HABIT_TRACKER_JWT_SECRET`, `HABIT_TRACKER_WORKER_KEY` и `HABIT_TRACKER_RABBIT_PASSWORD`. В PowerShell 7 каждое значение можно сгенерировать командой `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Используйте те же значения при следующих запусках с сохранёнными томами.
+- **Backend:** .NET 8 / ASP.NET Core, C#
+- **Frontend:** React, Vite
+- **Данные:** MongoDB с replica set
+- **Обмен событиями:** RabbitMQ, MassTransit
+- **Уведомления:** SignalR
+- **Инфраструктура:** Docker Compose для локального запуска, манифесты Kubernetes в `deploy/k8s`
+
+## Архитектура
+
+В проекте три backend-сервиса и отдельный веб-клиент:
+
+```text
+React ── REST/JWT ──▶ WebAPI ──▶ RabbitMQ ──▶ Worker
+  ▲                       │                       │
+  │                       ▼                       │
+  └── SignalR ───── Notifications ◀── RabbitMQ ◀──┘
+```
+
+- **WebAPI** обрабатывает регистрацию и вход, привычки, расписания, отметки о выполнении, историю и статистику. События об изменениях записываются через outbox и публикуются в RabbitMQ.
+- **Worker** обрабатывает изменения привычек, отслеживает расписание и запускает задания для уведомлений. Перед отправкой он проверяет актуальное состояние привычки через WebAPI.
+- **Notifications** сохраняет уведомления и отправляет их в браузер через SignalR. История уведомлений доступна через API, поэтому её можно восстановить после переподключения.
+- У каждого backend-сервиса своя база MongoDB. Для локального запуска MongoDB настроена как replica set.
+
+## Порты
+
+В основном Compose-стенде сервисы доступны через общий адрес `http://localhost:8080`. Локальные порты backend-сервисов нужны при запуске их по отдельности.
+
+| Сервис | Адрес или порт |
+|---|---|
+| Веб-приложение и API через Compose | `http://localhost:8080` |
+| WebAPI при отдельном запуске | `http://localhost:5160` |
+| Worker при отдельном запуске | `http://localhost:5161` |
+| Notifications при отдельном запуске | `http://localhost:5162` |
+| Vite dev-сервер | `http://localhost:5173` |
+| Kibana, Prometheus, Jaeger в профиле observability | `5601`, `9090`, `16686` |
+
+MongoDB и RabbitMQ в основном Compose-стенде доступны сервисам внутри сети Docker и не публикуются как внешние порты.
+
+## Локальный запуск
+
+Нужны Docker и Docker Compose.
+
+```sh
+cp .env.example .env
+```
+
+Заполни в `.env` значения секретов по образцу из `.env.example`, затем запусти проект:
 
 ```sh
 docker compose up -d --build --wait
 docker compose ps
 ```
 
-`docker compose down` останавливает стенд и сохраняет локальные тома. Стенд слушает только `127.0.0.1`. MongoDB и RabbitMQ доступны внутри сети Compose. Профиль стенда использует три отдельные MongoDB-базы на одном узле и поддерживает ежедневную сводку. Пользователь включает её в настройках «Дневная сводка» и выбирает время по часовому поясу аккаунта; у нового аккаунта она выключена.
+После запуска открой `http://localhost:8080`.
 
-## Проверка напоминаний
+Чтобы остановить контейнеры, выполни:
 
-1. Зарегистрируйтесь и создайте ежедневную привычку. Включите напоминание и выберите ближайшую будущую минуту в часовом поясе аккаунта. Пояс указан на экране «Сегодня».
-2. Оставьте вкладку открытой. Откройте «Уведомления» и дождитесь записи. Повторите проверку с привычкой, отмеченной выполненной до заданной минуты. Запись для неё должна отсутствовать.
-3. Снимите отметку у другой привычки до её времени и проверьте доставку. Перечитайте историю уведомлений после перезагрузки страницы. Должна остаться одна запись на привычку и дату.
+```sh
+docker compose down
+```
 
-Регрессионные тесты бэкенда запускаются на отдельной инфраструктуре по [инструкции](docs/webapi-testing.md). Для фронтенда из `habit-frontend` выполните `npm ci`, `npm test`, `npm run lint` и `npm run build`.
+Команда `docker compose down` не удаляет сохранённые тома с данными.
 
-[Контракт API](docs/api.md) · [Матрица приёмки](plan/07-ci-cd-and-acceptance.md) · [План облачной выкладки](plan/05-deployment.md)
+Дополнительную телеметрию можно запустить с профилем `observability`:
 
-[Остановка и запуск облачного стенда](docs/stand-operations.md) · [Добавление и изменение модулей](docs/development.md)
+```sh
+docker compose --profile observability up -d --build --wait --wait-timeout 300
+```
 
-## Очереди и события
+## Структура репозитория
 
-Обмены имеют тип `fanout`, очереди сохраняются между перезапусками. Версии событий и привязки задаёт `deploy/rabbitmq/definitions.json`.
+```text
+KonturCourseProj/
+├── Auth/
+│   ├── WebApplication1.sln
+│   ├── WebApplication1/                       # WebAPI
+│   ├── HabitTracker.Worker/                   # планирование и выполнение заданий
+│   ├── HabitTracker.Notifications/            # история уведомлений и SignalR
+│   ├── HabitTracker.Contracts/                # общие контракты событий
+│   ├── HabitTracker.Messaging/                # RabbitMQ и outbox
+│   ├── HabitTracker.Observability/            # логи, метрики и трассировка
+│   └── *.Tests/                               # тестовые проекты
+├── habit-frontend/                            # React/Vite-клиент
+├── deploy/
+│   ├── k8s/                                   # Kubernetes-манифесты
+│   ├── rabbitmq/                              # конфигурация RabbitMQ
+│   └── observability/                         # конфигурация телеметрии
+├── scripts/                                   # вспомогательные скрипты
+├── .github/workflows/                         # CI/CD
+├── compose.yaml                               # локальный стенд
+├── compose.webapi-tests.yaml                  # инфраструктура для тестов WebAPI
+├── .env.example
+└── README.md
+```
 
-| Exchange | Очередь | Потребитель |
+## Где искать код
+
+| Путь | Назначение |
+|---|---|
+| `Auth/WebApplication1/Program.cs` | запуск WebAPI и регистрация зависимостей |
+| `Auth/WebApplication1/Controllers/` | HTTP-маршруты WebAPI |
+| `Auth/WebApplication1/Services/` | бизнес-логика WebAPI |
+| `Auth/WebApplication1/Data/` | доступ к данным MongoDB |
+| `Auth/HabitTracker.Worker/Consumers/` | обработчики событий RabbitMQ |
+| `Auth/HabitTracker.Worker/Services/` | планирование и выполнение заданий |
+| `Auth/HabitTracker.Notifications/Controllers/` | HTTP-маршруты Notifications |
+| `Auth/HabitTracker.Notifications/Consumers/` | обработка событий об уведомлениях |
+| `Auth/HabitTracker.Notifications/Hubs/` | SignalR Hub |
+| `Auth/HabitTracker.Contracts/` | контракты событий между сервисами |
+| `Auth/HabitTracker.Messaging/` | общая логика RabbitMQ и outbox |
+| `habit-frontend/src/` | компоненты интерфейса и клиентская логика |
+| `deploy/` | конфигурация инфраструктуры |
+
+## События RabbitMQ
+
+Сервисы обмениваются событиями через durable-очереди. Список очередей и exchange задаётся в `deploy/rabbitmq/definitions.json`.
+
+| События | Очередь | Обработчик |
 |---|---|---|
 | `habit-changed-v1`, `summary-settings-changed-v1` | `worker-habit-events-v1` | Worker |
-| `daily-list-settings-changed-v1`, `time-zone-changed-v1`, `reminder-snoozed-v1` | `worker-habit-events-v1` | Worker |
-| `notification-ready-v1`, `notification-ready-v2` | `notifications-ready-v1` | Notifications |
+| `notification-ready-v1` | `notifications-ready-v1` | Notifications |
 
-Временные ошибки consumer повторяются через 1, 5 и 15 секунд. После исчерпания попыток сообщение попадает в `<queue>_error`. Ошибки контракта направляются туда сразу. Сообщения без подходящего consumer попадают в `<queue>_skipped`. Outbox повторяет публикацию с сохранением идентификатора события. Worker использует inbox и lease, Notifications сохраняет уведомления по уникальному ID. [Восстановление сообщений](docs/rabbitmq-operations.md)
-
-[Результаты технической приёмки](docs/acceptance.md)
-
-
-## Дополнительные функции
-
-Локальный Compose включает утренний план, вечерний список невыполненных, общую статистику за 7 и 30 дней, смену часового пояса, паузу привычки и один повтор напоминания через 30 минут. Утренний и вечерний списки настраиваются отдельно от дневной сводки и по умолчанию выключены. Часовой пояс можно изменить в профиле. Пауза находится в карточке активной привычки, повтор — у исходного напоминания за сегодня.
-
-Для запуска через `dotnet run` передайте `Features__HabitExtensionsEnabled=true` в WebAPI и Notifications. Для облачной выкладки сначала обновите топологию сообщений и все сервисы, затем включите функции по [инструкции релиза](docs/deployment.md#включение-дополнительных-сценариев). [План интеграции](plan/09-habit-development.md) содержит критерии приёмки.
+События WebAPI сначала записываются в outbox вместе с изменениями данных, а затем публикуются в RabbitMQ. Это помогает не потерять событие, если брокер временно недоступен.
