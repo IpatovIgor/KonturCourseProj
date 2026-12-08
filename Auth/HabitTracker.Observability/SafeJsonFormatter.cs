@@ -7,8 +7,6 @@ using Serilog.Parsing;
 
 namespace HabitTracker.Observability;
 
-// Only operational fields are allowed. Arbitrary logger scopes, exception messages and
-// third-party structured payloads must never become credentials or user documents in stdout.
 public sealed class SafeJsonFormatter : ITextFormatter
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
