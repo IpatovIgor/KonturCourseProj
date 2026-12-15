@@ -44,7 +44,6 @@ public sealed partial class HabitsHttpTests
         var after = await ReadAsync(await client.GetAsync(habit + "/pause"));
         Assert.Null(after["current"]);
         Assert.Equal("2026-11-02", Assert.Single(after["history"]!.AsArray())!["from"]!.GetValue<string>());
-        // Повторная отмена не должна возобновлять паузу или удалять уже закрытый интервал.
         await client.DeleteAsync(habit + "/pause");
         Assert.Single((await ReadAsync(await client.GetAsync(habit + "/pause")))["history"]!.AsArray());
     }

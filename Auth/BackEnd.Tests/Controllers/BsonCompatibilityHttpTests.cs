@@ -57,7 +57,7 @@ public sealed partial class HabitsHttpTests
         var id = ObjectId.Parse(path.Split('/')[^1]);
         await service.SetCompletionAsync(user, id, "2026-11-02", true, default);
         Assert.Equal(1, await app.CountCompletionsAsync());
-        // После отключения функции устаревший запрос должен отклоняться, даже если раньше она была включена.
+        // Прежнее включение функции не должно разрешать запрос после её отключения.
         user.CalendarRevision = 0;
         var error = await Assert.ThrowsAsync<HabitApiException>(() => service.SetCompletionAsync(user, id, "2026-11-02", false, default));
         Assert.Equal("calendar_changed", error.Code);

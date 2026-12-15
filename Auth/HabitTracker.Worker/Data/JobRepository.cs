@@ -20,7 +20,7 @@ public sealed class JobRepository(IMongoDatabase database)
         if (existing.ScheduleRevision > job.ScheduleRevision)
             return true;
 
-        // Не сдвигаем срок новой ревизии, пока исполнитель со старой проверкой допустимости отправки ещё может завершить задание.
+        // Ждём прежнего исполнителя, чтобы не потерять новый срок.
         if (job.Kind == JobKind.HabitReminder && existing.Status == JobStatus.Running &&
             job.ScheduleRevision > existing.ScheduleRevision)
             return false;

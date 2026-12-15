@@ -19,7 +19,7 @@ done
 
 context=$(kubectl config current-context)
 kube=(kubectl --context "$context" --namespace habit-tracker)
-# WebAPI должен поддерживать запросы сводки до запуска нового Worker, который их планирует.
+# Обновляем WebAPI до Worker: ему нужны новые запросы сводки.
 apps=(notifications webapi worker frontend)
 base_url=https://habit-tracker.duckdns.org
 diagnostics="$PWD/deploy-diagnostics.log"
@@ -32,7 +32,7 @@ changed=false
 smoke() {
     local path status
     "${kube[@]}" wait --for=condition=Ready certificate/habit-tracker --timeout=180s || return 1
-    # Перед повтором запроса curl 8.5 обрезает файл ответа; используем обычный файл, поскольку /dev/null обрезать нельзя.
+    # curl 8.5 обрезает файл ответа перед повтором; /dev/null для этого не подходит.
     status=$(curl --silent --show-error --retry 3 --max-time 15 --output "$scratch/http-response" \
         --write-out '%{http_code}' "$base_url/") || return 1
     if [[ "$status" != 200 ]]; then
@@ -82,7 +82,7 @@ trap 'exit 143' TERM
 echo "Applying $release to context $context, namespace habit-tracker."
 "${kube[@]}" apply --dry-run=server -f "$release"
 
-# Первую установку и инфраструктуру с постоянными данными разворачиваем отдельно; здесь обновляем существующие приложения.
+# Первая установка и инфраструктура разворачиваются отдельно.
 for app in "${apps[@]}"; do
     "${kube[@]}" rollout status "deployment/$app" --timeout=60s
 done

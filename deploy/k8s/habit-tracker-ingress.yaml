@@ -82,7 +82,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web
     traefik.ingress.kubernetes.io/router.middlewares: habit-tracker-redirect-to-https@kubernetescrd
-    # Маршрут проверки сертификата HTTP-01 от cert-manager должен иметь более высокий приоритет.
+    # Проверка HTTP-01 должна иметь приоритет над перенаправлением на HTTPS.
     traefik.ingress.kubernetes.io/router.priority: "1"
 spec:
   ingressClassName: traefik

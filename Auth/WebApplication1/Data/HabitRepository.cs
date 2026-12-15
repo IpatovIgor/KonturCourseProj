@@ -149,7 +149,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         }
         catch (MongoWriteException exception) when (completed && exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            // MongoDB может не пометить дубликат как временный сбой; повторно проверяем привычку в новой транзакции.
+            // MongoDB не всегда считает дубликат временной ошибкой; повторяем транзакцию вручную.
             await WriteAsync();
         }
 
@@ -171,7 +171,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
             if (!changed)
                 return false;
 
-            // Запись привычки создаёт конфликт с параллельным архивированием или редактированием, чтобы отметка не сохранилась по устаревшим данным.
+            // Запись привычки вызовет конфликт транзакций при параллельной правке или архивировании.
             var saved = await _habits.FindOneAndUpdateAsync(session, habitFilter,
                 Builders<Habit>.Update.Inc(item => item.Revision, 1),
                 new FindOneAndUpdateOptions<Habit> { ReturnDocument = ReturnDocument.After }, token);
@@ -186,8 +186,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         var revision = f.Eq(u => u.CalendarRevision, expected);
         if (expected == 0) revision |= f.Exists(u => u.CalendarRevision, false);
         var filter = f.Eq(u => u.Id, owner.ToString()) & revision;
-        // При выключенных расширениях смена пояса запрещена. Проверяем ревизию ранее активированных
-        // аккаунтов, не добавляя новые поля в документы старой схемы.
+        // Проверяем ревизию и после отключения расширений, не меняя старую схему документов.
         var matched = features.Value.HabitExtensionsEnabled
             ? (await _users.UpdateOneAsync(session, filter,
                 Builders<User>.Update.Inc(u => u.CalendarWriteRevision, 1), cancellationToken: ct)).MatchedCount != 0

@@ -13,6 +13,6 @@ else
     rabbitmqctl -q add_user "$user" "$HABIT_RABBIT_APP_PASSWORD"
 fi
 
-# Учётная запись приложения использует AMQP; теги доступа к интерфейсу управления ей не назначаются.
+# Приложению нужен AMQP, но не доступ к интерфейсу управления.
 rabbitmqctl -q set_user_tags "$user"
 rabbitmqctl -q set_permissions -p habit-tracker "$user" '.*' '.*' '.*'

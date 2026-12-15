@@ -27,12 +27,11 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
                 new() { Name = "notifications_unread" })
         ], ct);
 
-        // Прежняя операция вставки или обновления добавляла расширенные поля со значением null даже в сообщения v1.
-        // Удаляем только эти null-поля, чтобы строгая модель v1 могла читать документы после отката.
+        // Убираем null-поля расширений, чтобы документы читались моделью v1 после отката.
         var legacy = Filters.In(item => item.Kind, ["dailySummary", "habitReminder"]);
         foreach (var field in new[] { "items", "originalNotificationId" })
         {
-            // Проверка $type также совпадает с элементами массива; сами массивы, включая [null], нужно сохранить.
+            // $type проверяет и элементы массива; массивы вроде [null] оставляем.
             var nullField = Filters.Type(field, BsonType.Null) & Filters.Not(Filters.Type(field, BsonType.Array));
             await _collection.UpdateManyAsync(legacy & nullField,
                 Builders<Notification>.Update.Unset(field), cancellationToken: ct);
@@ -53,7 +52,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
             .SetOnInsert(item => item.Planned, notification.Planned)
             .SetOnInsert(item => item.Completed, notification.Completed)
             .SetOnInsert(item => item.Pending, notification.Pending);
-        // Операции обновления драйвера не учитывают BsonIgnoreIfNull; необязательные поля добавляем только при наличии значения.
+        // Обновления драйвера не учитывают BsonIgnoreIfNull.
         if (notification.Items is not null)
             onInsert = onInsert.SetOnInsert(item => item.Items, notification.Items);
         if (notification.OriginalNotificationId is not null)
@@ -64,7 +63,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
         }
         catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            // Параллельная вставка уже создала документ; читаем его и проверяем владельца и вид уведомления.
+            // Документ уже создан параллельной вставкой.
         }
 
         var saved = await _collection.Find(id).SingleAsync(ct);

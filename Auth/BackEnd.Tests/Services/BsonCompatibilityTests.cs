@@ -6,7 +6,7 @@ namespace BackEnd.Tests.Services;
 
 public sealed class BsonCompatibilityTests
 {
-    // Наборы полей зафиксированы по строгим моделям до расширения схемы, независимо от текущих настроек сериализации.
+    // Фиксируем старую схему независимо от текущих настроек сериализации.
     internal static readonly string[] LegacyUserFields =
         ["_id", "nickName", "email", "passwordHash", "createdAt", "lastLoginAt", "summaryEnabled",
          "summaryLocalTime", "summaryRevision", "timeZoneId", "timeZoneLocked"];

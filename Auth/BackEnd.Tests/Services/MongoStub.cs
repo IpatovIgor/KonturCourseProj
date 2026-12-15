@@ -5,7 +5,7 @@ using Moq;
 
 namespace HabitTracker.Tests;
 
-// Подставляем ответы драйвера; выполнение запросов и откат транзакций проверяются на настоящей БД в интеграционных тестах.
+// Выполнение запросов и откат транзакций проверяются отдельно на настоящей БД.
 internal sealed class MongoStub
 {
     public Mock<IMongoDatabase> Database { get; } = new();

@@ -5,7 +5,7 @@ import { HubConnectionBuilder, HttpTransportType, LogLevel } from '@microsoft/si
 import { reminderWindow, assertReminderCount } from './smoke-checks.mjs'
 
 const base = new URL(process.argv[2])
-// В k3s планировщик и исполнитель опрашивают задания независимо, с интервалом в одну минуту.
+// В k3s планировщик и исполнитель опрашивают задания раз в минуту, независимо друг от друга.
 const reminderGrace = 160_000
 const runId = randomUUID()
 
@@ -72,7 +72,7 @@ async function until(deadline, check, description) {
 }
 
 async function nextReminder(localDay) {
-  // Готовим отметку и сводку после наступления локальной даты напоминания, чтобы они относились к одному дню.
+  // Ждём даты напоминания, чтобы отметка и сводка относились к тому же дню.
   let window = reminderWindow(Date.now(), localDay, reminderGrace)
   while (!window.ready) {
     await delay(30_000)
@@ -166,7 +166,7 @@ async function main() {
   const summary = await until(firstDue + reminderGrace, () => received.find(item => item.kind === 'dailySummary' && item.localDate === reminderDate),
     'Daily summary')
   assert.deepEqual([summary.planned, summary.completed, summary.pending], [2, 1, 1])
-  // Не закрываем соединение до конца окна доставки, чтобы обнаружить запоздавшие дубликаты.
+  // Ждём до конца окна доставки, чтобы поймать поздние дубликаты.
   await delay(Math.max(0, firstDue + reminderGrace - Date.now()))
   assertReminderCount(received, { habitId: onlineHabit, localDate: reminderDate }, 1)
   assertReminderCount(received, { habitId: completedHabit, localDate: reminderDate }, 0)

@@ -157,7 +157,7 @@ export default function useNotifications(api, token, onUnauthorized) {
     commands.current = { retry: synchronize, markRead, snooze }
     update({})
     checkExpiration()
-    // Ждём закрытия предыдущего соединения, чтобы сессии не использовали его одновременно.
+    // Не запускаем новую сессию до закрытия прежнего соединения.
     startTimer = setTimeout(async () => {
       await previousStop.current
       if (signal.aborted || (expiresAt !== null && expiresAt <= Date.now())) return

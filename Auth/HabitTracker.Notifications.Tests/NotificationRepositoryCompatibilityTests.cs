@@ -128,7 +128,7 @@ public sealed class NotificationRepositoryCompatibilityTests : IAsyncLifetime
         { "planned", 2 }, { "completed", 1 }, { "pending", 1 }
     };
 
-    // Схема уведомления v1 до добавления расширенных полей: неизвестные поля намеренно не игнорируются.
+    // Строгая схема v1: новые поля должны вызывать ошибку чтения.
     public sealed class LegacyNotification
     {
         [BsonId] public required string Id { get; init; }

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace HabitTracker.Messaging;
 
-/// <summary>Единая область корреляции для обработки сообщения, включая асинхронную работу репозитория.</summary>
+/// <summary>Сохраняет correlationId на время обработки сообщения.</summary>
 public sealed class CorrelationConsumeFilter<T>(ILogger<CorrelationConsumeFilter<T>> logger) : IFilter<ConsumeContext<T>>
     where T : class
 {

@@ -21,7 +21,7 @@ public sealed class MongoTransactions(IMongoClient client)
             }
             catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey && attempt < 2)
             {
-                // Дубликат прерывает транзакцию; новый снимок данных позволит прочитать документ, созданный параллельной транзакцией.
+                // Новая транзакция увидит документ, вставленный параллельным запросом.
                 ct.ThrowIfCancellationRequested();
             }
             catch

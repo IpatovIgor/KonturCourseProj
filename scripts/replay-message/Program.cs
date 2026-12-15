@@ -39,8 +39,8 @@ try
     await using var reader = await connection.CreateChannelAsync(cancellationToken: ct);
     for (var index = 0; index < limit; index++)
     {
-        // Не подтверждаем прочитанные копии, чтобы не получить ту же копию повторно.
-        // Закрытие канала вернёт все неподтверждённые копии в очередь.
+        // Без подтверждения прочитанная копия не придёт повторно в этом канале.
+        // При закрытии канала неподтверждённые копии вернутся в очередь.
         var delivery = await reader.BasicGetAsync(source, autoAck: false, cancellationToken: ct);
         if (delivery is null)
             break;

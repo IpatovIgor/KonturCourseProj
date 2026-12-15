@@ -211,7 +211,7 @@ services:
       BADGER_DIRECTORY_VALUE: /tmp/badger/data
       BADGER_DIRECTORY_KEY: /tmp/badger/key
       BADGER_SPAN_STORE_TTL: 168h
-    # Каталог /tmp доступен для записи штатному непривилегированному пользователю образа (UID 10001).
+    # Пользователь образа (UID 10001) может писать в /tmp.
     volumes: [jaeger-data:/tmp]
     ports: ['127.0.0.1:16686:16686']
   otel-collector:

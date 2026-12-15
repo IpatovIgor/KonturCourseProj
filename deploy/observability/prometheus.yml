@@ -5,7 +5,7 @@ rule_files:
   - /etc/prometheus/alerts.yml
 scrape_configs:
   - job_name: backend
-    # При выдаче OpenMetrics экспортёр .NET убирает суффикс _total у измерителя tasks_pending_total.
+    # Экспортёр .NET убирает _total у этой метрики в формате OpenMetrics.
     scrape_protocols: [PrometheusText0.0.4]
     static_configs:
       - targets: ['webapi:80']

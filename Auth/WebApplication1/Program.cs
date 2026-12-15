@@ -164,7 +164,6 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger(c =>
     {
-        // Для локального Swagger UI выдаём документ в формате Swagger 2.0.
         c.SerializeAsV2 = true;
     });
 

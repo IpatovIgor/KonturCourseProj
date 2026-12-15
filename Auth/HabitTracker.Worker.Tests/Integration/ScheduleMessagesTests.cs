@@ -229,7 +229,7 @@ public sealed class ScheduleMessagesTests(WorkerInfrastructureFixture fixture)
             await SetValidatorAsync(new BsonDocument());
         }
 
-        // При повторной обработке потребитель должен использовать исходное сообщение без новой публикации.
+        // Повторно обрабатываем исходное сообщение без новой публикации.
         await EventuallyAsync(() => inbox.Find(x => x.Id == message.EventId).AnyAsync(ct), ct);
         Assert.Equal(message.Revision, (await fixture.Database.GetCollection<HabitSchedule>("habitSchedules")
             .Find(x => x.Id == message.HabitId).SingleAsync(ct)).Revision);

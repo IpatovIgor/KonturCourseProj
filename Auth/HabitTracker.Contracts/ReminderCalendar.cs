@@ -4,7 +4,7 @@ namespace HabitTracker.Contracts;
 
 public static class ReminderCalendar
 {
-    // Момент изменения настройки в UTC остаётся однозначным при смене часового пояса, в отличие от локальной даты в старом поясе.
+    // При смене пояса опираемся на момент изменения в UTC, а не на прежнюю локальную дату.
     public static string? FirstEligibleDate(DateTime? settingsChangedAtUtc, string localTime, string zone,
         string? legacyFirstEligibleDate, long calendarRevision)
     {

@@ -74,7 +74,7 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
         await jobs.UpdateOneAsync(x => x.Id == job.Id, Builders<Job>.Update.Set(x => x.Status, JobStatus.Skipped)
             .Set(x => x.LastErrorCode, "ineligible"));
 
-        // Изменение дней недели со следующего дня создаёт новую ревизию, но не меняет сегодняшний срок.
+        // Завтрашние изменения не должны сдвигать сегодняшний срок.
         await habits.UpdateOneAsync(x => x.Id == habit.Id,
             Builders<HabitSchedule>.Update.Set(x => x.NextDueAtUtc, job.DueAtUtc)
                 .Set(x => x.NextLocalDate, job.LocalDate).Inc(x => x.Revision, 1));
@@ -84,7 +84,7 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
         Assert.Equal(JobStatus.Skipped, sameJob.Status);
 
         var movedDue = job.DueAtUtc.AddMinutes(15);
-        // Повтор назначен позже нового времени напоминания, хотя исходный срок был раньше него.
+        // Новый срок лежит между исходным сроком и отложенным повтором.
         await jobs.UpdateOneAsync(x => x.Id == job.Id, Builders<Job>.Update.Set(x => x.DueAtUtc, movedDue.AddMinutes(5)));
         await habits.UpdateOneAsync(x => x.Id == habit.Id,
             Builders<HabitSchedule>.Update.Set(x => x.NextDueAtUtc, movedDue)

@@ -32,7 +32,7 @@ public sealed class MongoIndexInitializer(
         await calendars.Indexes.CreateOneAsync(new CreateIndexModel<UserCalendarProjection>(
             Builders<UserCalendarProjection>.IndexKeys.Ascending(x => x.ReconciliationPending).Ascending(x => x.Id),
             new CreateIndexOptions { Name = "ix_calendar_reconciliation" }), cancellationToken: ct);
-        // При обновлении также исправляем первые допустимые даты, которым прежний код уже присвоил текущую ревизию календаря.
+        // Исправляем даты, ошибочно рассчитанные прежней версией для текущего календаря.
         await calendars.UpdateManyAsync(Builders<UserCalendarProjection>.Filter.Gt(x => x.Revision, 0) &
             (Builders<UserCalendarProjection>.Filter.Lt(x => x.ReconciliationVersion, 2) |
              Builders<UserCalendarProjection>.Filter.Exists(x => x.ReconciliationVersion, false)),
@@ -45,8 +45,7 @@ public sealed class MongoIndexInitializer(
         var jobs = database.GetCollection<Job>("jobs");
         await jobs.Indexes.CreateManyAsync(new[]
         {
-            // Уникальность: одно задание на (userId, kind, habitKey, localDate).
-            // Без этого индекса две реплики Worker создадут два уведомления.
+            // Две реплики Worker должны создать одно логическое задание.
             new CreateIndexModel<Job>(
                 Builders<Job>.IndexKeys
                     .Ascending(x => x.UserId)

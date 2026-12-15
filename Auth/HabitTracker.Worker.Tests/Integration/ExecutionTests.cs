@@ -299,7 +299,7 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
             Assert.Equal(first.Event.EventId, first.MessageId);
             Assert.Equal((0, 0, 0), (first.Event.Planned, first.Event.Completed, first.Event.Pending));
 
-            // Имитируем завершение издателя после публикации, но до сохранения её подтверждения в БД.
+            // Издатель завершился после публикации, но до записи подтверждения в БД.
             var events = fixture.Database.GetCollection<OutboxEvent>("outboxEvents");
             await events.UpdateOneAsync(x => x.Id == first.Event.EventId,
                 Builders<OutboxEvent>.Update.Set(x => x.Status, "publishing")
@@ -395,8 +395,8 @@ public sealed class ExecutionTests(WorkerInfrastructureFixture fixture)
     {
         var clock = new TestClock(Evening);
         var (_, repeat) = await InsertSnoozeAsync(clock);
-        // Для выполненной, приостановленной и архивированной привычки API одинаково запрещает отправку.
-        // После смены пояса исходная дата напоминания также может оказаться вчерашней к моменту исполнения.
+        // Выполнение, пауза и архив дают одинаковый отказ в отправке.
+        // Смена пояса может сделать дату напоминания вчерашней.
         using var http = new HttpClient(new TestHttpHandler((request, _) =>
         {
             Assert.Equal("?date=2026-11-19&snooze=true", request.RequestUri!.Query);

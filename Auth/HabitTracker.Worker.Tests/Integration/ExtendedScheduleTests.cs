@@ -42,7 +42,7 @@ public sealed class ExtendedScheduleTests(WorkerInfrastructureFixture fixture)
             NextLocalDate = "2026-12-02",
             NextDueAtUtc = DateTimeOffset.Parse("2026-12-03T06:45:00Z").UtcDateTime
         });
-        // Прежняя версия Worker уже сохранила ревизию календаря, но оставила первую допустимую дату из старого пояса.
+        // Старый Worker сохранил новую ревизию календаря с датой из прежнего пояса.
         await fixture.Database.GetCollection<UserCalendarProjection>("userCalendars").InsertOneAsync(new()
         {
             Id = user,
@@ -60,7 +60,7 @@ public sealed class ExtendedScheduleTests(WorkerInfrastructureFixture fixture)
         Assert.Equal(DateTimeOffset.Parse("2026-12-02T06:45:00Z").UtcDateTime, repaired.NextDueAtUtc);
         Assert.Equal(1, repaired.ReminderCalendarVersion);
 
-        // Более новая ревизия настройки создана до события смены пояса; сохраняем пояс из актуальной ревизии календаря.
+        // Настройка новее, но календарь устарел — пояс менять нельзя.
         var snapshot = new HabitTracker.Worker.Contracts.HabitScheduleSnapshot(user, id, 2, "active", "2026-11-01",
             [new("2026-11-01", [1, 2, 3, 4, 5, 6, 7])], "Pacific/Kiritimati", true, "18:45")
         { ReminderFirstEligibleDate = "2026-12-02", ReminderSettingsChangedAtUtc = origin, CalendarRevision = 2 };
@@ -149,7 +149,7 @@ public sealed class ExtendedScheduleTests(WorkerInfrastructureFixture fixture)
         Assert.Equal(100, await habits.CountDocumentsAsync(x => x.UserId == user && x.CalendarRevision == 1));
         var calendars = fixture.Database.GetCollection<UserCalendarProjection>("userCalendars");
         Assert.True((await calendars.Find(x => x.Id == user).SingleAsync()).ReconciliationPending);
-        // Создаём сервис заново: незавершённое согласование календаря должно продолжиться после перезапуска процесса.
+        // Незавершённая обработка должна продолжиться после перезапуска.
         await Service(clock).TickAsync(default);
         Assert.Equal(101, await habits.CountDocumentsAsync(x => x.UserId == user && x.CalendarRevision == 1));
         Assert.False((await calendars.Find(x => x.Id == user).SingleAsync()).ReconciliationPending);
@@ -173,7 +173,7 @@ public sealed class ExtendedScheduleTests(WorkerInfrastructureFixture fixture)
         Assert.Equal("2026-11-19", list.FirstEligibleDate);
         Assert.Equal("2026-11-19", list.NextLocalDate);
         Assert.Equal(DateTimeOffset.Parse("2026-11-20T04:00:00Z").UtcDateTime, list.NextDueAtUtc);
-        // Новое событие настройки со старой ревизией календаря не должно возвращать первую допустимую дату, рассчитанную для Токио.
+        // Событие со старым календарём не должно вернуть дату, рассчитанную для Токио.
         await service.ApplyDailyAsync(new(user, JobKind.EveningPending, 2, true, "20:00", "Asia/Tokyo", "2026-11-20", 0), default);
         list = await fixture.Database.GetCollection<DailyListSchedule>("dailyListSchedules").Find(x => x.UserId == user).SingleAsync();
         Assert.Equal("2026-11-19", list.NextLocalDate);

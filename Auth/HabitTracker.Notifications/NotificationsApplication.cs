@@ -24,7 +24,7 @@ public static class NotificationsApplication
         builder.AddObservability("notifications");
         var config = builder.Configuration;
         var services = builder.Services;
-        // Запрос журналируется до обработки приложением; URL подключения SignalR может содержать токен, поэтому подавляем эти записи.
+        // Логи начала запроса могут содержать токен SignalR в URL.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware", LogLevel.None);
