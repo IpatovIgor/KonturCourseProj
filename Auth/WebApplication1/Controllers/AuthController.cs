@@ -2,6 +2,7 @@ using BackEnd.Data;
 using BackEnd.Models;
 using BackEnd.Services;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Driver;
 
 namespace BackEnd.Controllers;
 
@@ -37,7 +38,14 @@ public class AuthController : ControllerBase
             CreatedAt = DateTime.UtcNow
         };
 
-        await _userRepository.CreateAsync(newUser);
+        try
+        {
+            await _userRepository.CreateAsync(newUser);
+        }
+        catch (MongoWriteException error) when (error.WriteError?.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return BadRequest(new { message = "Пользователь с таким email уже существует" });
+        }
 
         return StatusCode(201, new { message = "Пользователь успешно зарегистрирован" });
     }
@@ -46,7 +54,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var user = await _userRepository.GetByEmailAsync(request.Email);
-        
+
         if (user == null || !_authService.VerifyPassword(request.Password, user.PasswordHash))
         {
             return Unauthorized(new { message = "Неверный email или пароль" });
