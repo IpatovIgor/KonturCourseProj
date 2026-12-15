@@ -54,7 +54,11 @@ public sealed partial class HabitsHttpTests
                     entry!["vhost"] = vhost;
             definitions["permissions"] = new JsonArray(new JsonObject
             {
-                ["user"] = user, ["vhost"] = vhost, ["configure"] = ".*", ["write"] = ".*", ["read"] = ".*"
+                ["user"] = user,
+                ["vhost"] = vhost,
+                ["configure"] = ".*",
+                ["write"] = ".*",
+                ["read"] = ".*"
             });
             using var created = await management.PostAsJsonAsync("/api/definitions", definitions, ct);
             created.EnsureSuccessStatusCode();
@@ -64,7 +68,11 @@ public sealed partial class HabitsHttpTests
             await PublishAsync(notification);
             var factory = new ConnectionFactory
             {
-                HostName = address.Host, Port = address.Port, VirtualHost = vhost, UserName = user, Password = password
+                HostName = address.Host,
+                Port = address.Port,
+                VirtualHost = vhost,
+                UserName = user,
+                Password = password
             };
             await using var connection = await factory.CreateConnectionAsync(ct);
             await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
@@ -175,7 +183,11 @@ public sealed partial class HabitsHttpTests
                 (await events.Find(summaryFilter).SingleAsync(ct))["status"] == "published", ct);
             var factory = new ConnectionFactory
             {
-                HostName = broker.Host, Port = broker.Port, VirtualHost = vhost, UserName = user, Password = password
+                HostName = broker.Host,
+                Port = broker.Port,
+                VirtualHost = vhost,
+                UserName = user,
+                Password = password
             };
             await using var connection = await factory.CreateConnectionAsync(ct);
             await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
