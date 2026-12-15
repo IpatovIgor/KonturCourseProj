@@ -161,7 +161,7 @@ public sealed partial class HabitsHttpTests
             await WaitUntilAsync(async () => (await events.Find(habitFilter).SingleAsync(ct))["attempts"].ToInt32() > 0
                 || (await events.Find(summaryFilter).SingleAsync(ct))["attempts"].ToInt32() > 0, ct);
 
-            // Keep the MongoDB write after broker confirmation from succeeding for the habit event only.
+            // Для события привычки отклоняем запись в MongoDB после подтверждения публикации брокером.
             var rejectAcknowledgement = new BsonDocument("$nor", new BsonArray
             {
                 new BsonDocument { { "contract", "HabitChangedV1" }, { "status", "published" } }
@@ -170,7 +170,7 @@ public sealed partial class HabitsHttpTests
             using var unblocked = await management.DeleteAsync(limit, ct);
             unblocked.EnsureSuccessStatusCode();
 
-            // Start reading only after the summary has been confirmed. Both messages were routed without a consumer.
+            // Читаем после подтверждения публикации сводки: оба сообщения должны попасть в очередь без запущенного потребителя.
             await WaitUntilAsync(async () =>
                 (await events.Find(summaryFilter).SingleAsync(ct))["status"] == "published", ct);
             var factory = new ConnectionFactory

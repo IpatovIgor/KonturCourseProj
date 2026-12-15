@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace HabitTracker.Messaging;
 
-/// <summary>One correlation scope for a message, including asynchronous repository work.</summary>
+/// <summary>Единая область корреляции для обработки сообщения, включая асинхронную работу репозитория.</summary>
 public sealed class CorrelationConsumeFilter<T>(ILogger<CorrelationConsumeFilter<T>> logger) : IFilter<ConsumeContext<T>>
     where T : class
 {

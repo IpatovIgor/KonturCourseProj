@@ -88,7 +88,7 @@ public sealed class DevelopmentFeatures(IMongoDatabase database, IOptions<MongoD
             var user = await Users.Find(session, u => u.Id == owner).SingleAsync(token);
             if (user.TimeZoneId == zone) return user;
             var now = clock.GetUtcNow().UtcDateTime;
-            // Freeze completed intervals before a timezone change can move today's date backwards.
+            // Закрываем завершённые интервалы до смены пояса: сдвиг локальной даты назад не должен возобновить старую паузу.
             var oldToday = Date(user);
             await Habits.UpdateManyAsync(session,
                 Builders<Habit>.Filter.Eq(h => h.UserId, ObjectId.Parse(owner)) &

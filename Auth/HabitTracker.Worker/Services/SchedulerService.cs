@@ -66,7 +66,7 @@ public sealed class SchedulerService(
                     remaining--;
             }
 
-            // A held lease keeps its slot due for the next tick, but this tick can visit later slots.
+            // Если задание ещё исполняется, сохраняем его срок для следующего прохода, а сейчас обрабатываем остальные расписания.
             after = due[^1];
         }
     }

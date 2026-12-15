@@ -32,7 +32,7 @@ public sealed class MongoIndexInitializer(
         await calendars.Indexes.CreateOneAsync(new CreateIndexModel<UserCalendarProjection>(
             Builders<UserCalendarProjection>.IndexKeys.Ascending(x => x.ReconciliationPending).Ascending(x => x.Id),
             new CreateIndexOptions { Name = "ix_calendar_reconciliation" }), cancellationToken: ct);
-        // One-time upgrade also repairs floors already stamped with the current calendar by older code.
+        // При обновлении также исправляем первые допустимые даты, которым прежний код уже присвоил текущую ревизию календаря.
         await calendars.UpdateManyAsync(Builders<UserCalendarProjection>.Filter.Gt(x => x.Revision, 0) &
             (Builders<UserCalendarProjection>.Filter.Lt(x => x.ReconciliationVersion, 2) |
              Builders<UserCalendarProjection>.Filter.Exists(x => x.ReconciliationVersion, false)),

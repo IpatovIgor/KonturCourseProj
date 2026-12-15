@@ -139,7 +139,7 @@ public sealed class AuthHttpTests
 
     private static MongoWriteException WriteException(ServerErrorCategory category, int code)
     {
-        // The driver exposes WriteError through exceptions but keeps its constructor internal.
+        // Драйвер возвращает WriteError в исключениях, но его конструктор закрыт; для имитации ошибки используем рефлексию.
         var error = (WriteError)Activator.CreateInstance(typeof(WriteError),
             BindingFlags.Instance | BindingFlags.NonPublic, null,
             [category, code, "Test write failure", new BsonDocument()], null)!;
@@ -161,7 +161,7 @@ public sealed class AuthHttpTests
             }));
             builder.ConfigureServices(services =>
             {
-                // These HTTP tests exercise MVC and middleware with a fake repository, without DB/MQ.
+                // Проверяем MVC и обработку HTTP с подставным репозиторием; фоновые сервисы не должны обращаться к БД и брокеру.
                 services.RemoveAll<IHostedService>();
                 services.RemoveAll<IUserRepository>();
                 services.AddSingleton(Users.Object);

@@ -7,7 +7,7 @@ namespace HabitTracker.Worker.Models;
 public sealed class HabitSchedule
 {
     [BsonId]
-    public required string Id { get; init; }          // = HabitId
+    public required string Id { get; init; }          // Идентификатор привычки (HabitId).
 
     [BsonElement("userId")]
     public required string UserId { get; init; }

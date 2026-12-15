@@ -58,7 +58,7 @@ export default function HabitDetails({ id, api, today, revision, pending, onBack
       return
     }
 
-    // UTC midnight gives an interval between calendar days independently of local DST.
+    // Считаем интервал по полуночи UTC, чтобы переход на летнее время не менял число календарных дней.
     const days = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000 + 1
     if (!serverDate || to > serverDate || !Number.isFinite(days) || days < 1 || days > 366) {
       setRangeError('Период должен завершаться не позже сегодня и содержать до 366 дней.')

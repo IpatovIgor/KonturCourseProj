@@ -10,7 +10,7 @@ public static class NotificationCalendar
         var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         var local = date.ToDateTime(time);
 
-        // The contract has minute precision. Advance to the start of the first valid minute after a gap.
+        // Контракт задаёт время с точностью до минуты; пропущенное при переводе часов время переносим на начало первой существующей минуты.
         while (zone.IsInvalidTime(local))
             local = local.AddMinutes(1);
 

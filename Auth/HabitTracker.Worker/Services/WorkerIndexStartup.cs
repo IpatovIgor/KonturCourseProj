@@ -2,7 +2,7 @@ using HabitTracker.Worker.Data;
 
 namespace HabitTracker.Worker.Services;
 
-// Register before the bus and publisher so neither processes data ahead of the indexes.
+// Запускаем до шины и издателя, чтобы обработка данных началась только после создания индексов.
 public sealed class WorkerIndexStartup(MongoIndexInitializer indexes) : IHostedService
 {
     public Task StartAsync(CancellationToken ct) => indexes.InitializeAsync(ct);

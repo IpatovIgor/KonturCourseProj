@@ -58,7 +58,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return job;
     }
 
-    // Продление lease. Возвращает true, если владение подтверждено.
+    // Продлеваем аренду только при действующем владении и совпадении её версии.
     public async Task<bool> RenewLeaseAsync(Guid id, string owner, int leaseVersion, DateTime now, TimeSpan lease, CancellationToken ct)
     {
         using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.update", ActivityKind.Client);
@@ -68,7 +68,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return result.MatchedCount == 1;
     }
 
-    // Терминальный переход (completed/skipped/failed). Fenced.
+    // Завершить задание может только владелец действующей аренды с совпадающей версией.
     public async Task<bool> FinishAsync(
         IClientSessionHandle session, Guid id, string owner, int leaseVersion, DateTime now,
         string status, string? errorCode, CancellationToken ct, int? httpFailureCount = null, long? revision = null,
@@ -92,7 +92,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return result.MatchedCount == 1;
     }
 
-    // Возврат в pending на новый срок (notDueYet / временный сбой). Fenced.
+    // Перенести задание на новый срок может только владелец действующей аренды с совпадающей версией.
     public async Task<bool> RescheduleAsync(
         IClientSessionHandle session, Guid id, string owner, int leaseVersion, DateTime now,
         DateTime nextDueAtUtc, int? httpFailureCount, string? errorCode, CancellationToken ct, long? revision = null)

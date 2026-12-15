@@ -274,7 +274,7 @@ public sealed class NotificationsIntegrationTests
         var ct = deadline.Token;
         await using var server = await StartAsync(unavailableMongo: unavailableMongo);
         using var http = server.Client();
-        // The index initializer encounters the same server-selection error as the consumer.
+        // Инициализатор индексов, как и потребитель сообщений, получает ошибку выбора сервера MongoDB.
         await Task.Delay(500, ct);
         Assert.False(server.Stopping);
         Assert.Equal(HttpStatusCode.OK, (await http.GetAsync("/health/live", ct)).StatusCode);

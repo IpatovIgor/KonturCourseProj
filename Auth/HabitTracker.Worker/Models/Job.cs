@@ -38,10 +38,10 @@ public sealed class Job
     public required string UserId { get; init; }
 
     [BsonElement("habitKey")]
-    public required string HabitKey { get; init; }    // habitId или "" для сводки
+    public required string HabitKey { get; init; }    // Идентификатор привычки; для сводки — пустая строка.
 
     [BsonElement("localDate")]
-    public required string LocalDate { get; init; }   // YYYY-MM-DD
+    public required string LocalDate { get; init; }   // Локальная дата в формате YYYY-MM-DD.
 
     [BsonElement("scheduleRevision")]
     public long ScheduleRevision { get; init; }

@@ -49,7 +49,7 @@ def check_tests(root):
 def coverage_lines(root):
     covered = {}
     for project in REQUIRED_INTEGRATION:
-        # VSTest also copies the attachment under the TRX deployment directory.
+        # VSTest также копирует вложение в каталог развёртывания TRX; учитываем только исходный отчёт.
         reports = sorted((root / "unit" / project).glob("*/coverage.cobertura.xml"))
         if len(reports) != 1:
             raise ValueError(f"Expected one unit coverage report for {project}, got {len(reports)}")
