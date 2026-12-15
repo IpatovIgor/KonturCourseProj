@@ -149,7 +149,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         }
         catch (MongoWriteException exception) when (completed && exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            // A duplicate may not be labeled transient by MongoDB. Recheck the habit in a fresh transaction.
+            // MongoDB не всегда считает дубликат временной ошибкой; повторяем транзакцию вручную.
             await WriteAsync();
         }
 
@@ -171,7 +171,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
             if (!changed)
                 return false;
 
-            // Writing the habit makes concurrent archive/edit conflict with this mark transaction.
+            // Запись привычки вызовет конфликт транзакций при параллельной правке или архивировании.
             var saved = await _habits.FindOneAndUpdateAsync(session, habitFilter,
                 Builders<Habit>.Update.Inc(item => item.Revision, 1),
                 new FindOneAndUpdateOptions<Habit> { ReturnDocument = ReturnDocument.After }, token);
@@ -186,8 +186,7 @@ public sealed class HabitRepository(IMongoDatabase database, IOptions<MongoDbSet
         var revision = f.Eq(u => u.CalendarRevision, expected);
         if (expected == 0) revision |= f.Exists(u => u.CalendarRevision, false);
         var filter = f.Eq(u => u.Id, owner.ToString()) & revision;
-        // With extensions disabled no timezone writes are accepted. Keep revision validation
-        // for accounts activated earlier, without introducing fields into legacy documents.
+        // Проверяем ревизию и после отключения расширений, не меняя старую схему документов.
         var matched = features.Value.HabitExtensionsEnabled
             ? (await _users.UpdateOneAsync(session, filter,
                 Builders<User>.Update.Inc(u => u.CalendarWriteRevision, 1), cancellationToken: ct)).MatchedCount != 0

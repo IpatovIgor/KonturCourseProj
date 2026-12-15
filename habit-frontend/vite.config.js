@@ -6,7 +6,7 @@ function forwardHubToken(request) {
   const tokens = url.searchParams.getAll('access_token')
   if (!tokens.length) return
 
-  // Vite includes the proxied URL in diagnostics. Forward credentials as a header.
+  // Vite выводит URL в диагностике, поэтому переносим токен в заголовок.
   url.searchParams.delete('access_token')
   request.url = url.pathname + url.search
   if (!request.headers.authorization && tokens.length === 1 && /^[\w.-]+$/.test(tokens[0])) {

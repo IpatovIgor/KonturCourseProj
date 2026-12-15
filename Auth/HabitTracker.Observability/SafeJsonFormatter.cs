@@ -7,8 +7,6 @@ using Serilog.Parsing;
 
 namespace HabitTracker.Observability;
 
-// Only operational fields are allowed. Arbitrary logger scopes, exception messages and
-// third-party structured payloads must never become credentials or user documents in stdout.
 public sealed class SafeJsonFormatter : ITextFormatter
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.OrdinalIgnoreCase)
@@ -18,7 +16,7 @@ public sealed class SafeJsonFormatter : ITextFormatter
         var fields = new Dictionary<string, object?> { ["timestamp"] = logEvent.Timestamp.UtcDateTime.ToString("O"), ["level"] = logEvent.Level.ToString() };
         var safe = logEvent.Properties.Where(p => Allowed.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
         foreach (var pair in safe) fields[char.ToLowerInvariant(pair.Key[0]) + pair.Key[1..]] = pair.Value is ScalarValue scalar ? scalar.Value : pair.Value.ToString();
-        // Render the template using only the allowed operational fields.
+        // Скрытые поля не должны попадать и в текст сообщения.
         using var message = new StringWriter();
         foreach (var token in logEvent.MessageTemplate.Tokens)
         {

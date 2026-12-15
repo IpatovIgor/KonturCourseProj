@@ -46,7 +46,7 @@ jobs:
         with:
           context: ./Auth
           file: Auth/WebApplication1/Dockerfile
-          # Yandex Container Registry rejected the OCI index with attestations.
+          # Реестр Yandex отклонял индекс OCI с аттестациями сборки.
           outputs: type=image,push=true,oci-mediatypes=false
           provenance: false
           sbom: false

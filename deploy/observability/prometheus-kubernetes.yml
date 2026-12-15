@@ -5,7 +5,7 @@ rule_files:
   - /etc/prometheus/alerts.yml
 scrape_configs:
   - job_name: backend
-    # Keep the published tasks_pending_total gauge name consistent with Compose.
+    # Этот протокол сохраняет имя tasks_pending_total, как в Compose.
     scrape_protocols: [PrometheusText0.0.4]
     dns_sd_configs:
       - names: ['webapi-metrics']

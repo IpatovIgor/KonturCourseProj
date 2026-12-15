@@ -20,7 +20,7 @@ public static class WorkerTelemetry
     {
         var links = ActivityContext.TryParse(job.LastTraceParent, job.LastTraceState, out var saved)
             ? new[] { new ActivityLink(saved) } : null;
-        // Explicit empty parent and cleared ambient Activity ensure this delayed attempt is a new trace.
+        // Отложенная попытка начинает новую трассу со ссылкой на исходную.
         var ambient = Activity.Current;
         try
         {
@@ -35,7 +35,6 @@ public static class WorkerTelemetry
         }
         finally
         {
-            // StartActivity has installed the new Activity; restore ambient only when no listener sampled it.
             if (Activity.Current is null) Activity.Current = ambient;
         }
     }

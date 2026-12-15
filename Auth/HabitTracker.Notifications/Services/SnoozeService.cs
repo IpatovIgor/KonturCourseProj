@@ -30,7 +30,7 @@ public sealed class SnoozeService(NotificationRepository repository, IMongoDatab
             return new(503);
         }
 
-        // MongoDB stores dates with millisecond precision. Persist and return the same deadline.
+        // Убираем доли миллисекунды, чтобы срок в ответе совпадал с сохранённым в MongoDB.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(clock.GetUtcNow().ToUnixTimeMilliseconds());
         if (NotificationCalendar.LocalDate(now, zone).ToString("yyyy-MM-dd") != original.LocalDate)
             return new(409);

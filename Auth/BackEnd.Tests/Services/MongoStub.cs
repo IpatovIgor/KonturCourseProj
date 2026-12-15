@@ -5,7 +5,7 @@ using Moq;
 
 namespace HabitTracker.Tests;
 
-// Scripted driver boundary. Real query execution and transaction rollback stay in integration tests.
+// Выполнение запросов и откат транзакций проверяются отдельно на настоящей БД.
 internal sealed class MongoStub
 {
     public Mock<IMongoDatabase> Database { get; } = new();

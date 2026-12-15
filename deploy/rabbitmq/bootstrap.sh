@@ -12,7 +12,7 @@ ctl() {
     fi
 }
 
-# Return 1 for missing objects and 2 for incompatible declarations.
+# Код 1 означает отсутствие объектов топологии, код 2 — несовместимость их объявлений.
 check_resources() {
     command=$1
     expected=$2

@@ -24,7 +24,7 @@ public static class NotificationsApplication
         builder.AddObservability("notifications");
         var config = builder.Configuration;
         var services = builder.Services;
-        // Request-start logs run before middleware and can include the SignalR query token.
+        // Логи начала запроса могут содержать токен SignalR в URL.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware", LogLevel.None);

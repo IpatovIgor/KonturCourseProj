@@ -22,7 +22,6 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
             new CountOptions { MaxTime = TimeSpan.FromSeconds(2) }, ct);
     }
 
-    // Захват: pending с DueAtUtc <= now ИЛИ running с истёкшим lease.
     public async Task<Job?> ClaimAsync(string owner, DateTime now, TimeSpan lease, CancellationToken ct)
     {
         using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.claim", ActivityKind.Client);
@@ -58,7 +57,6 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return job;
     }
 
-    // Продление lease. Возвращает true, если владение подтверждено.
     public async Task<bool> RenewLeaseAsync(Guid id, string owner, int leaseVersion, DateTime now, TimeSpan lease, CancellationToken ct)
     {
         using var activity = Telemetry.ActivitySource.StartActivity("mongodb.jobs.update", ActivityKind.Client);
@@ -68,7 +66,6 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return result.MatchedCount == 1;
     }
 
-    // Терминальный переход (completed/skipped/failed). Fenced.
     public async Task<bool> FinishAsync(
         IClientSessionHandle session, Guid id, string owner, int leaseVersion, DateTime now,
         string status, string? errorCode, CancellationToken ct, int? httpFailureCount = null, long? revision = null,
@@ -92,7 +89,6 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return result.MatchedCount == 1;
     }
 
-    // Возврат в pending на новый срок (notDueYet / временный сбой). Fenced.
     public async Task<bool> RescheduleAsync(
         IClientSessionHandle session, Guid id, string owner, int leaseVersion, DateTime now,
         DateTime nextDueAtUtc, int? httpFailureCount, string? errorCode, CancellationToken ct, long? revision = null)
@@ -116,6 +112,7 @@ public sealed class JobExecutorRepository(IMongoDatabase database) : IPendingJob
         return result.MatchedCount == 1;
     }
 
+    // Прежний владелец или исполнитель с истёкшей арендой не может менять задание.
     private static FilterDefinition<Job> OwnedRunning(Guid id, string owner, int leaseVersion, DateTime now) =>
         Builders<Job>.Filter.And(
             Builders<Job>.Filter.Eq(x => x.Id, id),

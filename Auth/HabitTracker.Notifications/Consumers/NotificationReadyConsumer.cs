@@ -53,7 +53,7 @@ public sealed class NotificationReadyConsumer(NotificationRepository repository,
         var snooze = message.Kind == "habitReminderSnooze";
         if (!list && !snooze)
             throw new NotificationContractException("Unknown v2 notification kind.");
-        // Reuse envelope validation from the established v1 contract.
+        // Общие поля v1 и v2 проверяем одинаково.
         Validate(new NotificationReadyV1(message.EventId, message.OccurredAtUtc, message.CorrelationId,
             message.NotificationId, message.UserId, "dailySummary", message.LocalDate, message.CreatedAtUtc,
             Planned: 0, Completed: 0, Pending: 0));

@@ -1,4 +1,4 @@
-# Symlinks point into /var/log/pods; mount the whole /var/log read-only.
+# Символические ссылки ведут в /var/log/pods; монтируем весь /var/log только для чтения.
 filebeat.inputs:
   - type: filestream
     id: habit-tracker-kubernetes

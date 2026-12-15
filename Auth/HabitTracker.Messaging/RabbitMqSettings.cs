@@ -12,7 +12,7 @@ public sealed class RabbitMqSettings
 
     public void Configure(IRabbitMqBusFactoryConfigurator bus)
     {
-        // An AMQP URI can carry a port for local integration environments.
+        // URI нужен для нестандартного порта брокера в тестах.
         var address = Host.Contains("://", StringComparison.Ordinal)
             ? new UriBuilder(Host) : new UriBuilder("rabbitmq", Host);
         address.Path = Uri.EscapeDataString(VirtualHost);

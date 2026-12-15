@@ -1,18 +1,64 @@
-# .NET build and test output
+# Результаты сборки и тестов .NET
 [Bb]in/
 [Oo]bj/
 [Tt]est[Rr]esults/
 *.trx
 coverage.cobertura.xml
+*.coverage
+*.coveragexml
+/ci-results/
+coverage/
+.nyc_output/
+playwright-report/
+test-results/
 
-# Local Visual Studio and Rider settings
+# Зависимости и результаты сборки интерфейса
+node_modules/
+dist/
+dist-ssr/
+
+# Локальное окружение и кэш Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Локальные настройки Visual Studio и Rider
 .vs/
 .idea/
 *.user
 *.suo
 *.rsuser
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
 
-# Local environment settings
+# Локальные настройки окружения
 .env
 .env.*
 !.env.example
+
+# Журналы, временные файлы и пакеты локальных проверок
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+.cache/
+/.tmp/
+/tmp/
+/temp/
+/release/
+
+# Служебные файлы операционной системы
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Локальные планы и документация
+/plan/
+/docs/

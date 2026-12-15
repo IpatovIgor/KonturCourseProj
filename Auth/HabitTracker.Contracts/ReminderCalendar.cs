@@ -4,7 +4,7 @@ namespace HabitTracker.Contracts;
 
 public static class ReminderCalendar
 {
-    // The setting's UTC origin survives date-line changes; a date recorded in an old zone does not.
+    // При смене пояса опираемся на момент изменения в UTC, а не на прежнюю локальную дату.
     public static string? FirstEligibleDate(DateTime? settingsChangedAtUtc, string localTime, string zone,
         string? legacyFirstEligibleDate, long calendarRevision)
     {

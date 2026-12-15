@@ -5,7 +5,7 @@ namespace HabitTracker.Worker.Tests.Scheduling;
 
 public sealed class ScheduleCalculatorTests
 {
-    private static readonly int[] EveryDay = { 1, 2, 3, 4, 5, 6, 7 }; // Monday=1 ... Sunday=7
+    private static readonly int[] EveryDay = { 1, 2, 3, 4, 5, 6, 7 }; // Понедельник — 1, воскресенье — 7.
 
     private static HabitSchedule Habit(string tz, string time, params int[] days) => new()
     {
@@ -87,7 +87,7 @@ public sealed class ScheduleCalculatorTests
         var slot = calc.NextHabitDue(Habit("Asia/Yekaterinburg", "20:00", EveryDay), now, null);
         Assert.NotNull(slot);
         Assert.Equal("2026-11-15", slot!.LocalDate);
-        Assert.Equal(new DateTime(2026, 11, 15, 15, 0, 0, DateTimeKind.Utc), slot.DueAtUtc); // 20:00 +05
+        Assert.Equal(new DateTime(2026, 11, 15, 15, 0, 0, DateTimeKind.Utc), slot.DueAtUtc); // 20:00 в часовом поясе UTC+05.
     }
 
     [Fact]

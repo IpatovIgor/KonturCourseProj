@@ -7,7 +7,7 @@ namespace HabitTracker.Worker.Models;
 public sealed class SummarySchedule
 {
     [BsonId]
-    public required string Id { get; init; }          // = UserId
+    public required string Id { get; init; }          // Идентификатор пользователя (UserId).
 
     [BsonElement("calendarRevision"), BsonIgnoreIfDefault]
     public long CalendarRevision { get; init; }

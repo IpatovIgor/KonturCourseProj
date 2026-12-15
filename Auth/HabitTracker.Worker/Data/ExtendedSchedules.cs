@@ -110,7 +110,7 @@ public sealed class ExtendedSchedules(IMongoDatabase database, MongoTransactions
 
     public async Task TickAsync(CancellationToken ct)
     {
-        // A durable marker and bounded batches let interrupted changes resume without scanning accounts.
+        // Сохраняем прогресс, чтобы продолжить после сбоя без полного обхода аккаунтов.
         var pending = await database.GetCollection<UserCalendarProjection>("userCalendars")
             .Find(x => x.ReconciliationPending && x.Revision > 0).SortBy(x => x.Id).Limit(20).ToListAsync(ct);
         foreach (var calendar in pending) await ReconcileCalendarAsync(calendar, ct);
@@ -217,7 +217,7 @@ public sealed class ExtendedSchedules(IMongoDatabase database, MongoTransactions
                 (f.Lt(x => x.CalendarFloorVersion, 1) | f.Exists(x => x.CalendarFloorVersion, false))));
     }
 
-    // Mongo comparisons exclude missing fields; old schedules omitted calendarRevision entirely.
+    // В старых расписаниях нет calendarRevision; одного сравнения с ревизией недостаточно.
     private static FilterDefinition<T> OlderCalendar<T>(long revision) =>
         Builders<T>.Filter.Lt("CalendarRevision", revision) | Builders<T>.Filter.Exists("CalendarRevision", false);
 

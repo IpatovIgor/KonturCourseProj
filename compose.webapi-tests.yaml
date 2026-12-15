@@ -5,7 +5,7 @@ services:
     ports:
       - "127.0.0.1:27142:27017"
     healthcheck:
-      # Initialize on a fresh test instance, then wait for the primary election.
+      # На новом тестовом экземпляре создаём набор реплик и ждём выбора основного узла.
       test:
         - CMD
         - mongosh

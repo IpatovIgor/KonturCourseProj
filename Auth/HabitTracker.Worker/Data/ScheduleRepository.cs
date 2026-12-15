@@ -48,8 +48,7 @@ public sealed class ScheduleRepository(IMongoDatabase database)
     public Task<string?> SummaryTimeZoneAsync(string id, CancellationToken ct) =>
         _summaries.Find(x => x.Id == id).Project(x => x.TimeZoneId).FirstOrDefaultAsync(ct)!;
 
-    // CAS: сдвигаем указатель только если _id, revision и старый nextDueAtUtc не изменились.
-    // Возвращает true, если сдвиг прошёл.
+    // Не перезаписываем расписание, изменённое другим процессом.
     public async Task<bool> TryAdvanceHabitAsync(
         IClientSessionHandle session, HabitSchedule expected, DateTime? newDueUtc, string? newLocalDate, CancellationToken ct)
     {

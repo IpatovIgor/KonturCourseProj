@@ -1,4 +1,4 @@
-// Run with mongosh --nodb --file scripts/rollback-reminder-date.js after stopping writers.
+// После остановки сервисов, изменяющих данные, выполните: mongosh --nodb --file scripts/rollback-reminder-date.js.
 const uri = process.env.HABIT_TRACKER_ROLLBACK_MONGO_URI;
 const databaseName = process.env.HABIT_TRACKER_ROLLBACK_DATABASE;
 const role = process.env.HABIT_TRACKER_ROLLBACK_ROLE;

@@ -57,7 +57,7 @@ public sealed partial class HabitsHttpTests
         var id = ObjectId.Parse(path.Split('/')[^1]);
         await service.SetCompletionAsync(user, id, "2026-11-02", true, default);
         Assert.Equal(1, await app.CountCompletionsAsync());
-        // A stale request after a prior activation must still fail with the flag off.
+        // Прежнее включение функции не должно разрешать запрос после её отключения.
         user.CalendarRevision = 0;
         var error = await Assert.ThrowsAsync<HabitApiException>(() => service.SetCompletionAsync(user, id, "2026-11-02", false, default));
         Assert.Equal("calendar_changed", error.Code);

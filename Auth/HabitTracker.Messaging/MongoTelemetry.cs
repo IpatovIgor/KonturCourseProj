@@ -6,7 +6,7 @@ using MongoDB.Driver.Core.Events;
 
 namespace HabitTracker.Messaging;
 
-/// <summary>Command spans without command documents, addresses or credentials.</summary>
+/// <summary>Трассировка MongoDB без содержимого запросов, адресов и учётных данных.</summary>
 public static class MongoTelemetry
 {
     public static MongoClientSettings WithTelemetry(this MongoClientSettings settings)

@@ -8,7 +8,7 @@ public sealed record DueSlot(string LocalDate, DateTime DueAtUtc);
 
 public sealed class ScheduleCalculator
 {
-    // Ближайший срок для привычки. afterLocalDate — исключительная нижняя граница.
+    // afterLocalDate не входит в поиск.
     public DueSlot? NextHabitDue(HabitSchedule snapshot, DateTimeOffset now, string? afterLocalDate)
     {
         if (snapshot.Status != "active" || !snapshot.ReminderEnabled)
@@ -66,7 +66,6 @@ public sealed class ScheduleCalculator
         return null;
     }
 
-    // Ближайший срок для сводки. Включённая сводка подходит на каждый день.
     public DueSlot? NextSummaryDue(SummarySchedule snapshot, DateTimeOffset now, string? afterLocalDate)
     {
         if (!snapshot.Enabled)

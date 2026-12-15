@@ -27,12 +27,11 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
                 new() { Name = "notifications_unread" })
         ], ct);
 
-        // Earlier upserts wrote explicit null extension fields even for v1 messages.
-        // Remove only those nulls so the strict v1 model can read them after rollback.
+        // Убираем null-поля расширений, чтобы документы читались моделью v1 после отката.
         var legacy = Filters.In(item => item.Kind, ["dailySummary", "habitReminder"]);
         foreach (var field in new[] { "items", "originalNotificationId" })
         {
-            // $type queries also match array elements; preserve arrays, including [null].
+            // $type проверяет и элементы массива; массивы вроде [null] оставляем.
             var nullField = Filters.Type(field, BsonType.Null) & Filters.Not(Filters.Type(field, BsonType.Array));
             await _collection.UpdateManyAsync(legacy & nullField,
                 Builders<Notification>.Update.Unset(field), cancellationToken: ct);
@@ -53,7 +52,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
             .SetOnInsert(item => item.Planned, notification.Planned)
             .SetOnInsert(item => item.Completed, notification.Completed)
             .SetOnInsert(item => item.Pending, notification.Pending);
-        // Update definitions do not honor BsonIgnoreIfNull on the model.
+        // Обновления драйвера не учитывают BsonIgnoreIfNull.
         if (notification.Items is not null)
             onInsert = onInsert.SetOnInsert(item => item.Items, notification.Items);
         if (notification.OriginalNotificationId is not null)
@@ -64,7 +63,7 @@ public sealed class NotificationRepository(IMongoDatabase database, TimeProvider
         }
         catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            // A concurrent insert won. Read it and apply the same compatibility check.
+            // Документ уже создан параллельной вставкой.
         }
 
         var saved = await _collection.Find(id).SingleAsync(ct);

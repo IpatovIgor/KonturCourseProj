@@ -38,7 +38,6 @@ public static class ObservabilityExtensions
     }
 }
 
-// Neither HTTP URLs/query strings nor DB statements/documents leave the process.
 public sealed class SafeTraceProcessor : BaseProcessor<Activity>
 {
     private static readonly HashSet<string> Allowed = new(StringComparer.Ordinal)
@@ -47,8 +46,6 @@ public sealed class SafeTraceProcessor : BaseProcessor<Activity>
     {
         foreach (var key in activity.TagObjects.Select(t => t.Key).ToArray())
             if (!Allowed.Contains(key)) activity.SetTag(key, null);
-        // ActivityEvent attributes are read-only in .NET 8. The required Collector
-        // transform removes exception messages/ToString stacks before Jaeger storage.
         if (activity.Status == ActivityStatusCode.Error) activity.SetStatus(ActivityStatusCode.Error);
     }
 }

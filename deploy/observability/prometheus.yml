@@ -5,7 +5,7 @@ rule_files:
   - /etc/prometheus/alerts.yml
 scrape_configs:
   - job_name: backend
-    # The .NET exporter removes the gauge's _total suffix in OpenMetrics output.
+    # Экспортёр .NET убирает _total у этой метрики в формате OpenMetrics.
     scrape_protocols: [PrometheusText0.0.4]
     static_configs:
       - targets: ['webapi:80']

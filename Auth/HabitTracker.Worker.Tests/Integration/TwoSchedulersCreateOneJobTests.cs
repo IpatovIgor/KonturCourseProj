@@ -27,10 +27,18 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
         var correlation = Guid.NewGuid();
         var habit = new HabitSchedule
         {
-            Id = "h1", UserId = "u1", Revision = 1, Status = "active", StartDate = "2026-01-01",
+            Id = "h1",
+            UserId = "u1",
+            Revision = 1,
+            Status = "active",
+            StartDate = "2026-01-01",
             ScheduleVersions = new[] { new ScheduleVersion { EffectiveFrom = "2026-01-01", DaysOfWeek = new[] { 1, 2, 3, 4, 5, 6, 7 } } },
-            TimeZoneId = "UTC", ReminderEnabled = true, ReminderLocalTime = "20:00",
-            NextDueAtUtc = due, NextLocalDate = due.ToString("yyyy-MM-dd"), LastCorrelationId = correlation
+            TimeZoneId = "UTC",
+            ReminderEnabled = true,
+            ReminderLocalTime = "20:00",
+            NextDueAtUtc = due,
+            NextLocalDate = due.ToString("yyyy-MM-dd"),
+            LastCorrelationId = correlation
         };
         await habits.InsertOneAsync(habit);
 
@@ -74,7 +82,7 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
         await jobs.UpdateOneAsync(x => x.Id == job.Id, Builders<Job>.Update.Set(x => x.Status, JobStatus.Skipped)
             .Set(x => x.LastErrorCode, "ineligible"));
 
-        // Tomorrow's changed weekdays produce a new revision but do not change today's deadline.
+        // Завтрашние изменения не должны сдвигать сегодняшний срок.
         await habits.UpdateOneAsync(x => x.Id == habit.Id,
             Builders<HabitSchedule>.Update.Set(x => x.NextDueAtUtc, job.DueAtUtc)
                 .Set(x => x.NextLocalDate, job.LocalDate).Inc(x => x.Revision, 1));
@@ -84,7 +92,7 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
         Assert.Equal(JobStatus.Skipped, sameJob.Status);
 
         var movedDue = job.DueAtUtc.AddMinutes(15);
-        // A retry delay is later than the newly selected time, but the original slot was earlier.
+        // Новый срок лежит между исходным сроком и отложенным повтором.
         await jobs.UpdateOneAsync(x => x.Id == job.Id, Builders<Job>.Update.Set(x => x.DueAtUtc, movedDue.AddMinutes(5)));
         await habits.UpdateOneAsync(x => x.Id == habit.Id,
             Builders<HabitSchedule>.Update.Set(x => x.NextDueAtUtc, movedDue)
@@ -103,9 +111,17 @@ public sealed class TwoSchedulersCreateOneJobTests(WorkerInfrastructureFixture f
                 .Set(x => x.NextLocalDate, job.LocalDate).Inc(x => x.Revision, 1));
         await habits.InsertOneAsync(new HabitSchedule
         {
-            Id = "h2", UserId = "u1", Revision = 1, Status = "active", StartDate = habit.StartDate,
-            ScheduleVersions = habit.ScheduleVersions, TimeZoneId = "UTC", ReminderEnabled = true,
-            ReminderLocalTime = "20:30", NextDueAtUtc = newerDue, NextLocalDate = job.LocalDate
+            Id = "h2",
+            UserId = "u1",
+            Revision = 1,
+            Status = "active",
+            StartDate = habit.StartDate,
+            ScheduleVersions = habit.ScheduleVersions,
+            TimeZoneId = "UTC",
+            ReminderEnabled = true,
+            ReminderLocalTime = "20:30",
+            NextDueAtUtc = newerDue,
+            NextLocalDate = job.LocalDate
         });
         options.Value.BatchSize = 1;
         await a.TickAsync(default);

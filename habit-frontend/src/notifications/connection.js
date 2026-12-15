@@ -6,7 +6,7 @@ export function openNotificationsConnection(token, onUnauthorized) {
       try {
         return await super.send(request)
       } catch (error) {
-        // SignalR wraps negotiate failures and discards the status code.
+        // SignalR теряет код HTTP-ответа при ошибке согласования подключения.
         if (error.statusCode === 401) onUnauthorized()
         throw error
       }

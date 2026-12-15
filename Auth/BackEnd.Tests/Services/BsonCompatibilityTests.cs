@@ -6,7 +6,7 @@ namespace BackEnd.Tests.Services;
 
 public sealed class BsonCompatibilityTests
 {
-    // Field sets from the strict pre-extension models, not the current class maps.
+    // Фиксируем старую схему независимо от текущих настроек сериализации.
     internal static readonly string[] LegacyUserFields =
         ["_id", "nickName", "email", "passwordHash", "createdAt", "lastLoginAt", "summaryEnabled",
          "summaryLocalTime", "summaryRevision", "timeZoneId", "timeZoneLocked"];

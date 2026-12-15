@@ -54,7 +54,11 @@ public sealed partial class HabitsHttpTests
                     entry!["vhost"] = vhost;
             definitions["permissions"] = new JsonArray(new JsonObject
             {
-                ["user"] = user, ["vhost"] = vhost, ["configure"] = ".*", ["write"] = ".*", ["read"] = ".*"
+                ["user"] = user,
+                ["vhost"] = vhost,
+                ["configure"] = ".*",
+                ["write"] = ".*",
+                ["read"] = ".*"
             });
             using var created = await management.PostAsJsonAsync("/api/definitions", definitions, ct);
             created.EnsureSuccessStatusCode();
@@ -64,7 +68,11 @@ public sealed partial class HabitsHttpTests
             await PublishAsync(notification);
             var factory = new ConnectionFactory
             {
-                HostName = address.Host, Port = address.Port, VirtualHost = vhost, UserName = user, Password = password
+                HostName = address.Host,
+                Port = address.Port,
+                VirtualHost = vhost,
+                UserName = user,
+                Password = password
             };
             await using var connection = await factory.CreateConnectionAsync(ct);
             await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
@@ -161,7 +169,7 @@ public sealed partial class HabitsHttpTests
             await WaitUntilAsync(async () => (await events.Find(habitFilter).SingleAsync(ct))["attempts"].ToInt32() > 0
                 || (await events.Find(summaryFilter).SingleAsync(ct))["attempts"].ToInt32() > 0, ct);
 
-            // Keep the MongoDB write after broker confirmation from succeeding for the habit event only.
+            // Имитируем сбой записи в MongoDB после успешной публикации события привычки.
             var rejectAcknowledgement = new BsonDocument("$nor", new BsonArray
             {
                 new BsonDocument { { "contract", "HabitChangedV1" }, { "status", "published" } }
@@ -170,12 +178,16 @@ public sealed partial class HabitsHttpTests
             using var unblocked = await management.DeleteAsync(limit, ct);
             unblocked.EnsureSuccessStatusCode();
 
-            // Start reading only after the summary has been confirmed. Both messages were routed without a consumer.
+            // Ждём публикации обоих сообщений: потребитель ещё не запущен.
             await WaitUntilAsync(async () =>
                 (await events.Find(summaryFilter).SingleAsync(ct))["status"] == "published", ct);
             var factory = new ConnectionFactory
             {
-                HostName = broker.Host, Port = broker.Port, VirtualHost = vhost, UserName = user, Password = password
+                HostName = broker.Host,
+                Port = broker.Port,
+                VirtualHost = vhost,
+                UserName = user,
+                Password = password
             };
             await using var connection = await factory.CreateConnectionAsync(ct);
             await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);

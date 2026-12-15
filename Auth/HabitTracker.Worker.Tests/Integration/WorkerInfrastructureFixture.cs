@@ -43,8 +43,8 @@ public sealed class WorkerInfrastructureFixture : IAsyncLifetime
             .Build();
         await _rabbit.StartAsync(rabbitStartup.Token);
 
-        // MongoDB.Driver 3.x требует directConnection для single-node replica set в контейнере:
-        // без этого драйвер уходит в discovery и не может подключиться к реплике извне.
+        // directConnection нужен для доступа к одиночному узлу MongoDB из тестов:
+        // внутренний адрес контейнера недоступен снаружи.
         var cs = _mongo.GetConnectionString();
         if (!cs.Contains("directConnection", StringComparison.OrdinalIgnoreCase))
             cs += (cs.Contains('?') ? "&" : "?") + "directConnection=true";

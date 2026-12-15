@@ -40,11 +40,7 @@ React ── REST/JWT ──▶ WebAPI ──▶ RabbitMQ ──▶ Worker
 | Vite dev-сервер | `http://localhost:5173` |
 | Kibana, Prometheus, Jaeger в профиле observability | `5601`, `9090`, `16686` |
 
-MongoDB и RabbitMQ в основном Compose-стенде доступны сервисам внутри сети Docker и не публикуются как внешние порты.
-
-## Локальный запуск
-
-Нужны Docker и Docker Compose.
+Регрессионные тесты бэкенда запускаются на отдельной инфраструктуре с MongoDB replica set и RabbitMQ. Для фронтенда из `habit-frontend` выполните `npm ci`, `npm test`, `npm run lint` и `npm run build`.
 
 ```sh
 cp .env.example .env
@@ -65,13 +61,7 @@ docker compose ps
 docker compose down
 ```
 
-Команда `docker compose down` не удаляет сохранённые тома с данными.
-
-Дополнительную телеметрию можно запустить с профилем `observability`:
-
-```sh
-docker compose --profile observability up -d --build --wait --wait-timeout 300
-```
+Временные ошибки consumer повторяются через 1, 5 и 15 секунд. После исчерпания попыток сообщение попадает в `<queue>_error`. Ошибки контракта направляются туда сразу. Сообщения без подходящего consumer попадают в `<queue>_skipped`. Outbox повторяет публикацию с сохранением идентификатора события. Worker использует inbox и lease, Notifications сохраняет уведомления по уникальному ID.
 
 ## Структура репозитория
 
@@ -126,4 +116,5 @@ KonturCourseProj/
 | `habit-changed-v1`, `summary-settings-changed-v1` | `worker-habit-events-v1` | Worker |
 | `notification-ready-v1` | `notifications-ready-v1` | Notifications |
 
+Для запуска через `dotnet run` передайте `Features__HabitExtensionsEnabled=true` в WebAPI и Notifications. Для облачной выкладки сначала обновите топологию сообщений и все сервисы, затем включите дополнительные функции.
 События WebAPI сначала записываются в outbox вместе с изменениями данных, а затем публикуются в RabbitMQ. Это помогает не потерять событие, если брокер временно недоступен.

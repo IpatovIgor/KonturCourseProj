@@ -128,7 +128,7 @@ public sealed class NotificationRepositoryCompatibilityTests : IAsyncLifetime
         { "planned", 2 }, { "completed", 1 }, { "pending", 1 }
     };
 
-    // Frozen HEAD schema: deliberately strict, without BsonIgnoreExtraElements.
+    // Строгая схема v1: новые поля должны вызывать ошибку чтения.
     public sealed class LegacyNotification
     {
         [BsonId] public required string Id { get; init; }

@@ -21,7 +21,6 @@ using System.Text;
 var builder = WebApplication.CreateBuilder(args);
 builder.AddObservability("webapi");
 
-// 1. Подключаем настройки из appsettings.json
 builder.Services.Configure<MongoDbSettings>(
     builder.Configuration.GetSection("MongoDbSettings"));
 builder.Services.AddOptions<NotificationFeatures>().BindConfiguration("Features");
@@ -32,8 +31,6 @@ builder.Services.AddOptions<JwtSettings>()
         "Set JwtSettings__Secret to a private signing key of at least 32 bytes.")
     .ValidateOnStart();
 
-// 2. Регистрируем наши сервисы и репозиторий
-// ВАЖНО: Регистрируем интерфейс IUserRepository, а реализацией назначаем UserRepository
 builder.Services.AddSingleton<IMongoClient>(services =>
     new MongoClient(MongoClientSettings.FromConnectionString(services.GetRequiredService<IOptions<MongoDbSettings>>().Value.ConnectionString).WithTelemetry()));
 builder.Services.AddSingleton(services =>
@@ -68,7 +65,6 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<HabitService>();
 builder.Services.AddScoped<AuthService>();
 
-// 3. Добавляем поддержку контроллеров
 builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 {
     var original = options.InvalidModelStateResponseFactory;
@@ -100,7 +96,6 @@ builder.Services.AddCors(options =>
     });
 });
 
-// 4. Настройка JWT Аутентификации
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -144,7 +139,6 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         };
     });
 
-// 5. Добавляем Swagger
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -166,7 +160,6 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 app.UseObservability();
 
-// 6. Включаем Swagger с принудительным OpenAPI 2.0 (чтобы UI не выдавал ошибку)
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger(c =>
@@ -186,16 +179,13 @@ if (app.Configuration.GetValue("Http:UseHttpsRedirection", true))
 
 app.UseCors("AllowReactApp");
 
-// 7. Подключаем аутентификацию и авторизацию
 app.UseAuthentication();
 app.UseAuthorization();
 
-// 8. Включаем маршрутизацию запросов к контроллерам
 app.MapControllers();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains("ready") });
 
-// 9. Запускаем приложение
 app.Run();
 
 static bool UsesJwtSubject(HttpContext context)
